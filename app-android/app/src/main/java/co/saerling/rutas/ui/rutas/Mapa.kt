@@ -278,7 +278,7 @@ fun Mapa(
             for (sistema in BusesEnMovimiento.SISTEMAS.keys) s.addImage("bus-$sistema", BusesEnMovimiento.imagen(ctx, sistema))
             val tinta = if (oscuro) 0xFFFAFAFA.toInt() else 0xFF09090B.toInt()
             s.addLayer(CircleLayer("buses-halo", "buses").withProperties(
-                circleRadius(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(11, 14f), Expression.stop(16, 26f))),
+                circleRadius(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(11, 14f), Expression.stop(16, 34f), Expression.stop(17, 42f))),
                 circleColor(tinta), circleOpacity(if (oscuro) 0.2f else 0.1f), circleBlur(0.5f),
             ).withFilter(Expression.eq(Expression.get("foco"), 1)))
             val foco = Expression.eq(Expression.get("foco"), 1)
@@ -287,15 +287,16 @@ fun Mapa(
                 // Más grandes que antes: en el video se veían diminutos al nivel de zoom de una ruta.
                 iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(),
                     // A escala de la calle: un troncal mide ~30 dp a zoom 15,5 (antes ~73 dp: tapaba 2-3 cuadras y las esquinas).
-                    Expression.stop(11, Expression.switchCase(foco, Expression.literal(0.36f), Expression.literal(0.28f))),
-                    Expression.stop(14, Expression.switchCase(foco, Expression.literal(0.58f), Expression.literal(0.45f))),
-                    Expression.stop(17, Expression.switchCase(foco, Expression.literal(1.0f), Expression.literal(0.78f))))),
+                    // Un poco más grandes que la escala exacta de la calle (se veían muy pequeños): a zoom 15,5 un troncal mide ~55 dp, un zonal ~36 y un alimentador ~28.
+                    Expression.stop(11, Expression.switchCase(foco, Expression.literal(0.48f), Expression.literal(0.38f))),
+                    Expression.stop(14, Expression.switchCase(foco, Expression.literal(0.78f), Expression.literal(0.6f))),
+                    Expression.stop(17, Expression.switchCase(foco, Expression.literal(1.3f), Expression.literal(1.02f))))),
                 iconAllowOverlap(true), iconIgnorePlacement(true), symbolSortKey(Expression.get("foco")),
                 // Un bus que no reporta hace rato se ve atenuado: no se muestra una posición vieja como si fuera de ahora.
                 iconOpacity(Expression.switchCase(Expression.eq(Expression.get("viejo"), 1), Expression.literal(0.45f), Expression.literal(1f))),
             ))
             s.addLayer(SymbolLayer("buses-codigo", "buses").withProperties(
-                iconImage(Expression.get("etiqueta")), iconAnchor("top"), iconOffset(arrayOf(0f, 11f)),
+                iconImage(Expression.get("etiqueta")), iconAnchor("top"), iconOffset(desplazamientoEtiqueta()),
                 iconAllowOverlap(Expression.eq(Expression.get("foco"), 1)), iconOptional(true),
                 symbolSortKey(Expression.product(Expression.literal(-1), Expression.get("foco"))),
             ).apply { minZoom = 13f })
@@ -379,6 +380,7 @@ fun Mapa(
                     addStringProperty("id", b.id)
                     addStringProperty("icono", if (inclinado) BusesEnMovimiento.iconoLado(b.sistema, b.rumbo - vista) else BusesEnMovimiento.icono(b.sistema))
                     addStringProperty("codigo", b.codigo.orEmpty())
+                    addStringProperty("sistema", b.sistema ?: "other")
                     addStringProperty("etiqueta", "etq|${b.sistema.orEmpty()}|${b.codigo.orEmpty()}")
                     addNumberProperty("rumbo", if (inclinado) 0.0 else b.rumbo)
                     addNumberProperty("foco", if (b.id == resaltado) 1 else 0)
@@ -481,6 +483,21 @@ private fun MapaFalso(modifier: Modifier, puntos: List<PuntoMapa>, tramos: List<
             drawImage(e, androidx.compose.ui.geometry.Offset(o.x - e.width / 2f, o.y + 22 * density))
         }
     }
+}
+
+/**
+ * Dónde va la etiqueta del bus: debajo del bus aunque vaya de norte a sur (el bus gira, la etiqueta no). Es la mitad
+ * del largo del ícono a ese zoom más 2 dp, por sistema y según si está resaltado (auditoría).
+ */
+private fun desplazamientoEtiqueta(): Expression {
+    fun par(y: Float) = Expression.literal(arrayOf(0f, y))
+    fun porSistema(troncal: Float, zonal: Float, alim: Float, cable: Float) = Expression.match(Expression.get("sistema"), par(zonal),
+        Expression.stop("troncal", par(troncal)), Expression.stop("alimentador", par(alim)), Expression.stop("zonal_especial", par(alim)), Expression.stop("transmicable", par(cable)))
+    val foco = Expression.eq(Expression.get("foco"), 1)
+    return Expression.interpolate(Expression.linear(), Expression.zoom(),
+        Expression.stop(11, Expression.switchCase(foco, porSistema(18f, 13f, 10f, 10f), porSistema(15f, 11f, 9f, 10f))),
+        Expression.stop(14, Expression.switchCase(foco, porSistema(28f, 19f, 16f, 12f), porSistema(22f, 15f, 12f, 12f))),
+        Expression.stop(17, Expression.switchCase(foco, porSistema(46f, 31f, 25f, 14f), porSistema(37f, 25f, 20f, 14f))))
 }
 
 /** Cómo va el tráfico según la velocidad de los buses en tráfico mixto (las paradas incluidas). */
