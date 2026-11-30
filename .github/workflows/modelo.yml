@@ -5,6 +5,7 @@ name: Modelo de tiempos
 on:
   schedule:
     - cron: "0 10 * * *" # 5:00 a. m. en Bogotá
+    - cron: "0 1 * * *"  # 8:00 p. m.: con lo del día (así el primero sale la misma noche en que empieza el historial)
   workflow_dispatch:
   push:
     paths: ["scripts/ml/entrenar.py", ".github/workflows/modelo.yml"]
