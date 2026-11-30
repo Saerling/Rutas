@@ -31,6 +31,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import co.saerling.rutas.data.PASAJE_COP
 import co.saerling.rutas.data.TuLlave
 import co.saerling.rutas.ui.*
@@ -205,6 +209,8 @@ private fun Resultado(t: TuLlave.Tarjeta, leidaA: String?, otraVez: () -> Unit) 
             Spacer(Modifier.width(6.dp))
             Text(if (viajes == 0) "No te alcanza para un pasaje (${pesos(PASAJE_COP)})" else "Te alcanza para $viajes pasaje${if (viajes > 1) "s" else ""}", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text)
         }
+        Spacer(Modifier.height(14.dp))
+        CalculadoraRecarga(t)
         if (t.saldo < 0) Nota(Icons.Rounded.Warning, "La tarjeta quedó debiendo ${pesos(-t.saldo)}. Se descuenta de tu próxima recarga.")
         Nota(Icons.Rounded.Info, "Una recarga en línea aparece aquí cuando la cargas en un validador o un punto de recarga.")
 
@@ -249,6 +255,69 @@ private fun Resultado(t: TuLlave.Tarjeta, leidaA: String?, otraVez: () -> Unit) 
                 }
             }
         }
+    }
+}
+
+/**
+ * Cuánto recargar: le dices cuántos pasajes quieres tener y te dice cuánto falta (con la deuda, si quedó debiendo) y una
+ * recarga redondeada a mil. Además estima tu ritmo de viajes con los movimientos que guarda la tarjeta y te propone
+ * pasajes para una semana, dos o un mes, y hasta qué día te alcanza lo que tienes.
+ */
+@Composable
+private fun CalculadoraRecarga(t: TuLlave.Tarjeta) {
+    val hoy = java.time.LocalDate.now()
+    val fechas = t.movimientos.filter { it.tipo == TuLlave.Tipo.VIAJE }.mapNotNull { m -> m.fecha?.let { runCatching { java.time.LocalDate.parse(it.take(10)) }.getOrNull() } }
+        .filter { !it.isAfter(hoy) && java.time.temporal.ChronoUnit.DAYS.between(it, hoy) <= 35 }
+    // Pasajes por día: los viajes guardados dividido entre los días que cubren (mínimo una semana, para no exagerar).
+    val porDia = if (fechas.size >= 3) fechas.size / java.time.temporal.ChronoUnit.DAYS.between(fechas.min(), hoy).coerceAtLeast(7).toDouble() else null
+    val sugeridos = porDia?.let { kotlin.math.ceil(it * 7).toInt().coerceAtLeast(1) } ?: 10
+    var pasajes by rememberSaveable { mutableIntStateOf(sugeridos) }
+    val alcanzan = (t.saldo / PASAJE_COP).coerceAtLeast(0)
+    val falta = pasajes * PASAJE_COP - t.saldo
+    val recarga = ((falta + 999) / 1000) * 1000
+    Column(Modifier.fillMaxWidth().clip(SuaveShape(22.dp)).background(LectorColors.Card).border(1.dp, LectorColors.GlassBorder, SuaveShape(22.dp)).padding(16.dp)) {
+        Text("¿CUÁNTO RECARGO?", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp), color = LectorColors.Muted)
+        if (porDia != null) {
+            val dias = if (porDia > 0) (alcanzan / porDia).toInt() else 0
+            val hasta = hoy.plusDays(dias.toLong())
+            Text(
+                "Sueles hacer unos ${"%.1f".format(porDia * 7).replace(".0", "")} viajes por semana" +
+                    if (alcanzan > 0) ": con lo que tienes te alcanza más o menos hasta el ${hasta.dayOfMonth} de ${MESES[hasta.monthValue - 1]}." else ".",
+                style = LectorType.Body, color = LectorColors.Text, modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Pasajes que quiero tener", style = LectorType.Body, color = LectorColors.Text, modifier = Modifier.weight(1f))
+            Paso("−", "Un pasaje menos") { pasajes = (pasajes - 1).coerceAtLeast(1) }
+            Text("$pasajes", style = LectorType.Hero.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text, modifier = Modifier.widthIn(min = 44.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Paso("+", "Un pasaje más") { pasajes = (pasajes + 1).coerceAtMost(99) }
+        }
+        if (porDia != null) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("1 semana" to 7, "2 semanas" to 14, "1 mes" to 30).forEach { (txt, d) ->
+                val n = kotlin.math.ceil(porDia * d).toInt().coerceAtLeast(1)
+                Box(Modifier.clip(SuaveShape(12.dp)).background(if (n == pasajes) LectorColors.CardHigh else LectorColors.PillFill).pressable { Tacto.tic(); pasajes = n }.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text("$txt · $n", style = LectorType.Label, color = LectorColors.Text)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        if (falta <= 0) Text("Ya te alcanza para $pasajes pasaje${if (pasajes > 1) "s" else ""}: no tienes que recargar.", style = LectorType.Section, color = LectorColors.Text)
+        else {
+            Text("Recarga ${pesos(recarga)}", style = LectorType.Hero.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text)
+            Text(
+                "Te faltan ${pesos(falta)}${if (t.saldo < 0) " (incluye ${pesos(-t.saldo)} que quedó debiendo)" else ""}; redondeado a mil. Cada pasaje: ${pesos(PASAJE_COP)}. Los transbordos con descuento pueden hacer que te sobre un poco.",
+                style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Paso(signo: String, descripcion: String, onClick: () -> Unit) {
+    Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(LectorColors.PillFill).pressable { Tacto.tic(); onClick() }
+        .semantics { contentDescription = descripcion }, Alignment.Center) {
+        Text(signo, style = LectorType.Hero, color = LectorColors.Text)
     }
 }
 

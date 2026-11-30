@@ -132,6 +132,13 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
             }
         }
 
+        // ¿En qué bus vas? (detección con el GPS y los buses en vivo), encima de la barra.
+        AnimatedVisibility(
+            visible = !abierta && co.saerling.rutas.data.GuiaViaje.viaje == null && co.saerling.rutas.data.Abordaje.candidatos.isNotEmpty() &&
+                (co.saerling.rutas.data.Abordaje.estado == co.saerling.rutas.data.Abordaje.Estado.PREGUNTA || co.saerling.rutas.data.Abordaje.estado == co.saerling.rutas.data.Abordaje.Estado.SEGURO),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 86.dp),
+            enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
+        ) { TarjetaAbordaje() }
         // Viaje en curso: siempre a un toque, encima de la barra (como la navegación de Google Maps o Moovit).
         val enViaje = co.saerling.rutas.data.GuiaViaje.viaje
         AnimatedVisibility(

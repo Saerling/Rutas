@@ -43,7 +43,7 @@ object Ubicacion {
         val mejor = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
             .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
         mejor?.let { actual = it.latitude to it.longitude }
-        val l = LocationListener { loc: Location -> actual = loc.latitude to loc.longitude }
+        val l = LocationListener { loc: Location -> actual = loc.latitude to loc.longitude; Abordaje.muestra(loc) }
         var alguno = false
         for (p in listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)) {
             if (runCatching { lm.isProviderEnabled(p) }.getOrDefault(false)) alguno = runCatching { lm.requestLocationUpdates(p, 5_000L, 20f, l, Looper.getMainLooper()); true }.getOrDefault(false) || alguno

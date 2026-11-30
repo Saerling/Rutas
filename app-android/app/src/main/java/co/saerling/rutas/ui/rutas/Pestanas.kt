@@ -1001,12 +1001,16 @@ private fun ParaderoConBuses(g: ParaderoGuardado, modifier: Modifier, onClick: (
 fun AjustesScreen(abrir: (Capa) -> Unit) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { MapaOffline.revisar(ctx) }
+    // Con el permiso de actividad concedido, se registra el aviso de «te subiste a un vehículo».
+    val permisoMovimiento = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) co.saerling.rutas.data.Movimiento.registrar(ctx)
+    }
     var q by remember { mutableStateOf("") }
     // Sin tildes ni mayúsculas: «ubicacion» encuentra «ubicación».
     fun plano(x: String) = java.text.Normalizer.normalize(x, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase()
     val buscado = plano(q.trim())
     fun ve(vararg palabras: String) = buscado.isEmpty() || palabras.any { plano(it).contains(buscado) }
-    val verTransporte = ve("Transporte", "Tarjeta TuLlave saldo movimientos NFC", "Estado de las vías tráfico", "Novedades del sistema desvíos cierres")
+    val verTransporte = ve("Transporte", "Tarjeta TuLlave saldo movimientos NFC recarga", "Saber en qué bus vas detectar subir", "Estado de las vías tráfico", "Novedades del sistema desvíos cierres")
     val verApariencia = ve("Apariencia", "Personalización tema acento cristal esquinas animaciones", "Biblioteca de animaciones y funciones")
     val verOffline = ve("Mapa sin conexión descargar túneles datos")
     val verApp = ve("La app", "Buscar actualizaciones versión", "Código fuente GitHub")
@@ -1017,6 +1021,18 @@ fun AjustesScreen(abrir: (Capa) -> Unit) {
         if (verTransporte) item("transporte") {
             GrupoAjustes(listOf(
                 itemAjuste(Icons.Rounded.Contactless, "Tarjeta TuLlave", "Leer saldo y movimientos con NFC") { abrir(Capa.Tarjeta) },
+                run {
+                    val on = co.saerling.rutas.data.Abordaje.activo
+                    val conPermiso = co.saerling.rutas.data.Movimiento.permiso(ctx)
+                    itemAjuste(Icons.Rounded.DirectionsBus, "Saber en qué bus vas", when {
+                        !on -> "Desactivado"
+                        !conPermiso -> "Activado con la app abierta · toca para que también te avise con la app cerrada"
+                        else -> "Activado · te avisa al subirte y te dice (o te pregunta) en cuál vas"
+                    }) {
+                        if (on && !conPermiso && android.os.Build.VERSION.SDK_INT >= 29) permisoMovimiento.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
+                        else { co.saerling.rutas.data.Abordaje.activar(ctx, !on); Tacto.alternar(!on) }
+                    }
+                },
                 itemAjuste(Icons.Rounded.Traffic, "Estado de las vías", "Tráfico de Bogotá medido con los buses en vivo") { abrir(Capa.Vias) },
                 itemAjuste(Icons.Rounded.Campaign, "Novedades del sistema", "Desvíos, cierres y cambios de TransMilenio") { abrir(Capa.Novedades) },
             ))

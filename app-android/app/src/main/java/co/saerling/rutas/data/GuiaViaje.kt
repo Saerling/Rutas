@@ -207,7 +207,7 @@ class GuiaServicio : Service() {
         ServiceCompat.startForeground(this, NOTI, notificacion("Viaje en curso", "Buscando tu ubicación…", false, viaje = GuiaViaje.viaje, guia = Guia.Esperando), tipo)
         if (escucha == null && ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             val lm = getSystemService(LOCATION_SERVICE) as LocationManager
-            val l = LocationListener { loc: Location -> alMoverse(loc.latitude to loc.longitude) }
+            val l = LocationListener { loc: Location -> alMoverse(loc.latitude to loc.longitude); Abordaje.muestra(loc) }
             escucha = l
             for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) runCatching { lm.requestLocationUpdates(p, 4_000L, 10f, l, Looper.getMainLooper()) }
         }

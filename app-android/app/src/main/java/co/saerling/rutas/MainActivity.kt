@@ -48,6 +48,8 @@ class MainActivity : ComponentActivity() {
         co.saerling.rutas.data.GuiaServicio.crearCanales(applicationContext)
         co.saerling.rutas.data.Vigia.iniciar(applicationContext)
         co.saerling.rutas.data.MisRutas.iniciar(applicationContext)
+        co.saerling.rutas.data.Abordaje.iniciar(applicationContext)
+        if (co.saerling.rutas.data.Abordaje.activo) co.saerling.rutas.data.Movimiento.registrar(applicationContext)
         almacen = Almacen.obtener(applicationContext)
         aplicarBarras(oscuro = almacen.modoTema != ModoTema.CLARO)
         if (savedInstanceState == null) { NuevaVersion.alArrancar(applicationContext); co.saerling.rutas.ui.rutas.Atajo.pedir(intent) }
