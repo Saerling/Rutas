@@ -33,6 +33,8 @@ enum class Pestana(val label: String, val activo: ImageVector, val apagado: Imag
     Ir("Ir", Icons.Rounded.Directions, Icons.Outlined.Directions),
     Buscar("Buscar", Icons.Rounded.Search, Icons.Outlined.Search),
     Guardados("Guardados", Icons.Rounded.Star, Icons.Outlined.StarOutline),
+    // Por ahora, para seguir de cerca el modelo de tiempos mientras aprende.
+    Modelo("Modelo", Icons.Rounded.Insights, Icons.Outlined.Insights),
     Ajustes("Ajustes", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
 
@@ -94,6 +96,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                         Pestana.Ir -> IrScreen(abrir)
                         Pestana.Buscar -> BuscarScreen(abrir)
                         Pestana.Guardados -> GuardadosScreen(abrir)
+                        Pestana.Modelo -> ModeloScreen(null)
                         Pestana.Ajustes -> AjustesScreen(abrir)
                     }
                 }

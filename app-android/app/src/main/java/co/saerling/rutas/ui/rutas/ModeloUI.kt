@@ -22,7 +22,7 @@ import kotlinx.coroutines.delay
  * cuánto historial lleva y cuándo es el próximo entrenamiento. Se refresca cada minuto.
  */
 @Composable
-fun ModeloScreen(onBack: () -> Unit) {
+fun ModeloScreen(onBack: (() -> Unit)?) {
     val ctx = LocalContext.current
     var dato by remember { mutableStateOf<EstadoModelo?>(null) }
     var error by remember { mutableStateOf(false) }
