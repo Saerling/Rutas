@@ -1,17 +1,21 @@
 name: Modelo de tiempos
 
-# Entrena a diario el modelo de tiempos con el historial de pasos y lo publica en la versión "modelo" si mejora al
+# Entrena cada hora el modelo de tiempos con el historial de pasos y lo publica en la versión "modelo" si mejora al
 # horario publicado. El servidor lo baja solo (cada 6 h); no hace falta actualizar la app.
 on:
   schedule:
-    - cron: "0 10 * * *" # 5:00 a. m. en Bogotá
-    - cron: "0 1 * * *"  # 8:00 p. m.: con lo del día (así el primero sale la misma noche en que empieza el historial)
+    # Cada hora mientras hay servicio (5:10 a. m. a 11:10 p. m. en Bogotá), con lo que el recolector subió hasta esa hora.
+    - cron: "10 10-23 * * *"
+    - cron: "10 0-4 * * *"
   workflow_dispatch:
   push:
     paths: ["scripts/ml/entrenar.py", ".github/workflows/modelo.yml"]
 
 permissions:
   contents: write
+
+# Si un entrenamiento aún no termina, el siguiente espera (no se pisan al publicar).
+concurrency: { group: modelo, cancel-in-progress: false }
 
 jobs:
   entrenar:

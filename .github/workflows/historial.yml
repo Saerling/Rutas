@@ -1,7 +1,8 @@
 name: Historial (modelo de tiempos)
 
 # Junta los pasos de los buses por cada parada (GPS abierto de TransMilenio) para entrenar el modelo de tiempos.
-# Cuatro turnos de casi 6 h cubren el día; cada uno sube su archivo a la versión "historial".
+# Cuatro turnos de casi 6 h cubren el día; cada hora suben lo juntado a la versión "historial".
+# Sin cola: si dos turnos se cruzan, los pasos repetidos se descartan al entrenar.
 on:
   schedule:
     - cron: "0 9 * * *"   # 4:00 a. m. en Bogotá
@@ -15,7 +16,6 @@ on:
 permissions:
   contents: write
 
-concurrency: { group: historial, cancel-in-progress: false }
 
 jobs:
   recolectar:
@@ -26,15 +26,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install gtfs-realtime-bindings==1.0.0
-      - name: Recolectar
-        run: |
-          nombre="pasos-$(date -u +%Y%m%d-%H%M).csv.gz"
-          echo "NOMBRE=$nombre" >> "$GITHUB_ENV"
-          python3 scripts/ml/recolectar.py "$nombre" "${{ inputs.minutos || '350' }}"
-      - name: Publicar
-        if: always()
+      - name: Recolectar (sube un archivo cada hora)
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          [ -f "$NOMBRE" ] || exit 0
           gh release view historial >/dev/null 2>&1 || gh release create historial --title "Historial de pasos (datos)" --notes "Pasos de cada bus por cada parada, del GPS abierto de TransMilenio. Con esto se entrena el modelo de tiempos; no es una versión de la app." --latest=false --prerelease
-          gh release upload historial "$NOMBRE" --clobber
+          python3 scripts/ml/recolectar.py pasos "${{ inputs.minutos || '350' }}" --subir

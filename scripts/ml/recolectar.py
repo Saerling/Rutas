@@ -7,9 +7,11 @@ entre los dos reportes según la distancia a la parada. Escribe una fila por pas
 
     t,viaje,ruta,bus,seq,parada
 
-Uso: python3 recolectar.py SALIDA.csv.gz MINUTOS
+Uso: python3 recolectar.py CARPETA MINUTOS [--subir]
+Cada hora cierra un archivo pasos-AAAAMMDD-HHMM.csv.gz (hora UTC de inicio) y, con --subir, lo sube a la versión
+"historial" para que el entrenamiento de cada hora ya lo tenga.
 """
-import csv, gzip, io, json, math, sys, time, urllib.request
+import csv, gzip, io, json, math, os, subprocess, sys, time, urllib.request
 from google.transit import gtfs_realtime_pb2
 
 RT = "https://gtfs.transmilenio.gov.co/positions.pb"
@@ -33,47 +35,67 @@ def metros(a, b):
     return math.hypot((a[0] - b[0]) * 111_320, (a[1] - b[1]) * 111_320 * math.cos(math.radians(4.65)))
 
 
-def main(salida, minutos):
+def abrir(carpeta):
+    nombre = os.path.join(carpeta, time.strftime("pasos-%Y%m%d-%H%M.csv.gz", time.gmtime()))
+    f = gzip.open(nombre, "wt", newline="")
+    w = csv.writer(f)
+    w.writerow(["t", "viaje", "ruta", "bus", "seq", "parada"])
+    return nombre, f, w
+
+
+def cerrar(nombre, f, subir):
+    f.close()
+    if subir:
+        r = subprocess.run(["gh", "release", "upload", "historial", nombre, "--clobber"], capture_output=True, text=True)
+        print("subido" if r.returncode == 0 else f"no se pudo subir: {r.stderr.strip()}", nombre, file=sys.stderr)
+
+
+def main(carpeta, minutos, subir=False):
+    os.makedirs(carpeta, exist_ok=True)
     red = json.loads(gzip.decompress(bajar(RED)))
     coords = {p[0]: (p[2], p[3]) for p in red["paradas"]}
     ultimo = {}  # bus -> (ts, viaje, seq, parada, lat, lon)
     fin = time.time() + minutos * 60
     filas = 0
-    with gzip.open(salida, "wt", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["t", "viaje", "ruta", "bus", "seq", "parada"])
-        while time.time() < fin:
-            inicio = time.time()
-            datos = bajar(RT)
-            if datos:
-                feed = gtfs_realtime_pb2.FeedMessage()
-                try:
-                    feed.ParseFromString(datos)
-                except Exception:
-                    feed = None
-                for e in (feed.entity if feed else []):
-                    v = e.vehicle
-                    if not v.timestamp or not v.trip.trip_id or not v.current_stop_sequence or v.stop_id in ("", "0"):
-                        continue
-                    if inicio - v.timestamp > 300:
-                        continue  # reporte viejo: el bus no está en vía
-                    bus = v.vehicle.id
-                    ahora = (v.timestamp, v.trip.trip_id, v.current_stop_sequence, v.stop_id, v.position.latitude, v.position.longitude)
-                    antes = ultimo.get(bus)
-                    ultimo[bus] = ahora
-                    if not antes or antes[0] >= ahora[0] or antes[1] != ahora[1]:
-                        continue
-                    if ahora[2] > antes[2] and ahora[3] != antes[3] and antes[3] in coords:
-                        # Pasó la parada a la que iba: en qué momento entre los dos reportes, según la distancia.
-                        p = coords[antes[3]]
-                        d1, d2 = metros(antes[4:], p), metros(p, ahora[4:])
-                        k = d1 / (d1 + d2) if d1 + d2 > 0 else 0.5
-                        t = antes[0] + (ahora[0] - antes[0]) * k
-                        w.writerow([int(t), ahora[1], v.trip.route_id, bus, antes[2], antes[3]])
-                        filas += 1
-            time.sleep(max(1, CADA - (time.time() - inicio)))
+    nombre, f, w = abrir(carpeta)
+    hora = time.time()
+    while time.time() < fin:
+        inicio = time.time()
+        if inicio - hora >= 3600:  # cada hora, un archivo nuevo (y el anterior se sube)
+            cerrar(nombre, f, subir)
+            nombre, f, w = abrir(carpeta)
+            hora = inicio
+        datos = bajar(RT)
+        if datos:
+            feed = gtfs_realtime_pb2.FeedMessage()
+            try:
+                feed.ParseFromString(datos)
+            except Exception:
+                feed = None
+            for e in (feed.entity if feed else []):
+                v = e.vehicle
+                if not v.timestamp or not v.trip.trip_id or not v.current_stop_sequence or v.stop_id in ("", "0"):
+                    continue
+                if inicio - v.timestamp > 300:
+                    continue  # reporte viejo: el bus no está en vía
+                bus = v.vehicle.id
+                ahora = (v.timestamp, v.trip.trip_id, v.current_stop_sequence, v.stop_id, v.position.latitude, v.position.longitude)
+                antes = ultimo.get(bus)
+                ultimo[bus] = ahora
+                if not antes or antes[0] >= ahora[0] or antes[1] != ahora[1]:
+                    continue
+                if ahora[2] > antes[2] and ahora[3] != antes[3] and antes[3] in coords:
+                    # Pasó la parada a la que iba: en qué momento entre los dos reportes, según la distancia.
+                    p = coords[antes[3]]
+                    d1, d2 = metros(antes[4:], p), metros(p, ahora[4:])
+                    k = d1 / (d1 + d2) if d1 + d2 > 0 else 0.5
+                    t = antes[0] + (ahora[0] - antes[0]) * k
+                    w.writerow([int(t), ahora[1], v.trip.route_id, bus, antes[2], antes[3]])
+                    filas += 1
+        time.sleep(max(1, CADA - (time.time() - inicio)))
+    cerrar(nombre, f, subir)
     print(f"{filas} pasos", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], float(sys.argv[2]))
+    main(sys.argv[1], float(sys.argv[2]), "--subir" in sys.argv)
