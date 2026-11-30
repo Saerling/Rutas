@@ -132,7 +132,15 @@ fun Mapa(
                 // Inclinar con dos dedos (como en Paradero): los edificios salen en 3D y los buses se ven de lado.
                 m.uiSettings.apply { isCompassEnabled = false; isRotateGesturesEnabled = false; isTiltGesturesEnabled = true; isAttributionEnabled = false; isLogoEnabled = false }
                 // Los dibujos de los buses de lado (32 por sistema) se cargan solo cuando el mapa los pide.
-                addOnStyleImageMissingListener { id -> if (id.startsWith("bus3d_")) m.style?.let { st -> BusesEnMovimiento.lado(ctx, id)?.let { st.addImage(id, it) } } }
+                addOnStyleImageMissingListener { id ->
+                    val st = m.style ?: return@addOnStyleImageMissingListener
+                    if (id.startsWith("bus3d_")) BusesEnMovimiento.lado(ctx, id)?.let { st.addImage(id, it) }
+                    // La etiqueta de cada bus: el código en una píldora del color de su sistema (como las insignias de la app).
+                    else if (id.startsWith("etq|")) {
+                        val (_, sis, codigo) = id.split("|", limit = 3)
+                        st.addImage(id, IconosMapa.etiqueta(ctx, codigo, colorSistema(sis.ifEmpty { null }).toArgb()))
+                    }
+                }
                 m.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder().target(LatLng(centro.first, centro.second)).zoom(zoom).build()
                 // Escuchas una sola vez por mapa (no en cada cambio de estilo), con la acción más reciente.
                 m.addOnCameraMoveStartedListener { razon -> if (razon == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movidoPorUsuario[0] = true }
@@ -245,16 +253,16 @@ fun Mapa(
             val foco = Expression.eq(Expression.get("foco"), 1)
             s.addLayer(SymbolLayer("buses", "buses").withProperties(
                 iconImage(Expression.get("icono")), iconRotate(Expression.get("rumbo")), iconRotationAlignment("map"),
+                // Más grandes que antes: en el video se veían diminutos al nivel de zoom de una ruta.
                 iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(),
-                    Expression.stop(11, Expression.switchCase(foco, Expression.literal(0.6f), Expression.literal(0.45f))),
-                    Expression.stop(16, Expression.switchCase(foco, Expression.literal(1.5f), Expression.literal(1.1f))))),
+                    Expression.stop(11, Expression.switchCase(foco, Expression.literal(0.8f), Expression.literal(0.6f))),
+                    Expression.stop(14, Expression.switchCase(foco, Expression.literal(1.35f), Expression.literal(1.05f))),
+                    Expression.stop(17, Expression.switchCase(foco, Expression.literal(2.1f), Expression.literal(1.6f))))),
                 iconAllowOverlap(true), iconIgnorePlacement(true), symbolSortKey(Expression.get("foco")),
             ))
             s.addLayer(SymbolLayer("buses-codigo", "buses").withProperties(
-                textField(Expression.get("codigo")), textFont(arrayOf("Open Sans Bold")),
-                textSize(Expression.switchCase(foco, Expression.literal(12f), Expression.literal(10f))),
-                textOffset(arrayOf(0f, 2.2f)), textAnchor("top"), textAllowOverlap(false), textOptional(true),
-                textColor(tinta), textHaloColor(if (oscuro) 0xFF09090B.toInt() else 0xFFFDFCFC.toInt()), textHaloWidth(1.6f),
+                iconImage(Expression.get("etiqueta")), iconAnchor("top"), iconOffset(arrayOf(0f, 15f)),
+                iconAllowOverlap(Expression.eq(Expression.get("foco"), 1)), iconOptional(true),
                 symbolSortKey(Expression.product(Expression.literal(-1), Expression.get("foco"))),
             ).apply { minZoom = 13f })
             s.addLayer(CircleLayer("incidentes-punto", "incidentes").withProperties(
@@ -318,6 +326,7 @@ fun Mapa(
                     addStringProperty("id", b.id)
                     addStringProperty("icono", if (inclinado) BusesEnMovimiento.iconoLado(b.sistema, b.rumbo - vista) else BusesEnMovimiento.icono(b.sistema))
                     addStringProperty("codigo", b.codigo.orEmpty())
+                    addStringProperty("etiqueta", "etq|${b.sistema.orEmpty()}|${b.codigo.orEmpty()}")
                     addNumberProperty("rumbo", if (inclinado) 0.0 else b.rumbo)
                     addNumberProperty("foco", if (b.id == resaltado) 1 else 0)
                 }

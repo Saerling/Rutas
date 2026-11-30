@@ -151,7 +151,8 @@ class BusesEnMovimiento {
             val rumbo = rumboLinea ?: b.bearing ?: 0.0
             // Con un solo reporte no hay velocidad medida: se usa el ritmo que el modelo de tiempos espera en ese tramo
             // a esta hora (o el de ciudad, para el bus que vas a tomar). Si el bus mira al revés de la línea, va hacia atrás.
-            val esperada = b.expectedKmh?.takeIf { it > 0.5 }?.let { min(TOPE, it / 3.6) }
+            // Primero la velocidad que el servidor ya midió entre sus dos últimos reportes; si no, la del modelo.
+            val esperada = (b.kmh?.takeIf { it > 1.0 } ?: b.expectedKmh?.takeIf { it > 0.5 })?.let { min(TOPE, it / 3.6) }
             val ritmo = esperada ?: if (enCamino) CRUCERO else 0.0
             val alReves = rumboLinea != null && b.bearing != null && abs(((b.bearing - rumboLinea + 540) % 360) - 180) > 100
             val (este, norte) = if (sobre == null && esperada != null && b.bearing != null) esperada * kotlin.math.sin(rad(b.bearing)) to esperada * cos(rad(b.bearing)) else 0.0 to 0.0
@@ -221,10 +222,15 @@ class BusesEnMovimiento {
         const val EN_LINEA_M = 60.0
         /** Más rápido que cualquier bus de Bogotá: un salto así es un mal reporte, no velocidad. */
         const val TOPE = 22.0
-        const val SIGUE_MS = 30_000.0
-        const val FRENA_MS = 15_000.0
+        /**
+         * Cuánto sigue rodando a su velocidad desde su reporte. Paradero usa 30 s, pero el GPS abierto de TransMilenio
+         * llega con 40 a 90 s de retraso: con 30 s casi todos los buses ya venían frenando y se veían quietos hasta
+         * brincar al siguiente reporte. Se cuenta desde la hora del reporte, así que hay que cubrir ese retraso.
+         */
+        const val SIGUE_MS = 110_000.0
+        const val FRENA_MS = 20_000.0
         /** Un reporte más viejo que esto se muestra donde quedó, sin moverlo. */
-        const val VIEJO_MS = 120_000.0
+        const val VIEJO_MS = 200_000.0
         const val ACOMODO_MS = 3_000.0
         /** Ritmo de ciudad para el bus que vas a tomar mientras solo tiene un reporte. */
         const val CRUCERO = 4.0
