@@ -200,7 +200,7 @@ export async function stopDetail(stopId: string): Promise<StopDetail | null> {
     ? pos.vehiculos
         .filter((v) => sirven.has(v.rutaId) && ahora - v.ts <= VIEJO_S && metros(p[2], p[3], v.lat, v.lon) <= 3000)
         .slice(0, 40)
-        .map((v) => { const rr = ref(rd, rd.rutaIdx.get(v.rutaId)!); return { ...aBus(rd, v), code: rr.code, system: rr.system }; })
+        .map((v) => vivoDe(rd, v, mc) ?? (() => { const rr = ref(rd, rd.rutaIdx.get(v.rutaId)!); return { ...aBus(rd, v), code: rr.code, system: rr.system }; })())
     : [];
 
   return { feed, stop: parada(rd, i), arrivals, incoming, alerts: avisos };
@@ -220,7 +220,7 @@ export async function routeDetail(routeId: string): Promise<RouteDetail | null> 
   if (!main) return null;
   const hoy = pasadasHoy(rd, main, 0);
   const semana = pats.reduce((n, p) => n + Object.entries(p.d).reduce((m, [svc, v]) => m + v.length * (rd.servicios[svc]?.dias.reduce((a, b) => a + b, 0) ?? 0), 0), 0);
-  const [pos, avisos] = await Promise.all([posiciones().catch(() => null), alertasDe(rd, { ruta: routeId })]);
+  const [pos, avisos, mc] = await Promise.all([posiciones().catch(() => null), alertasDe(rd, { ruta: routeId }), contexto().catch(() => null)]);
   const ahora = Date.now() / 1000;
   return {
     feed: pos ? feedDe(pos.ts) : { asOf: iso(ahora), live: false },
@@ -229,7 +229,7 @@ export async function routeDetail(routeId: string): Promise<RouteDetail | null> 
     patterns: pats.slice(0, 4).map((p) => ({ path: decodificar(p.p), stops: p.s.map((k) => rd.paradas[k][0]) })),
     variants: sentidos(rd, pats),
     stops: main.s.map((k) => paradaCorta(rd, k)),
-    buses: (pos?.porRuta.get(routeId) ?? []).filter((v) => ahora - v.ts <= VIEJO_S).map((v) => aBus(rd, v)),
+    buses: (pos?.porRuta.get(routeId) ?? []).filter((v) => ahora - v.ts <= VIEJO_S).map((v) => vivoDe(rd, v, mc) ?? aBus(rd, v)),
     alerts: avisos,
   };
 }

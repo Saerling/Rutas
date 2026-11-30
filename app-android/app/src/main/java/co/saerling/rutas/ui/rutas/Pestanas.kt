@@ -157,7 +157,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                 incidentes = if (CapasMapa.trafico) incid?.incidents.orEmpty() else emptyList(),
                 alTocarBus = { tocado = it; Tacto.tic() },
                 resaltado = tocado,
-                seguir = if (siguiendo) bus?.let { it.lat to it.lon } else null,
+                seguir = null, seguirId = if (siguiendo) bus?.id else null,
                 abajo = abajo, pedido = pedido, centrarEn = punto,
             )
         },

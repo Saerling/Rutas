@@ -125,7 +125,7 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                 yo = Ubicacion.actual, encuadrar = listOfNotNull(s?.let { it.lat to it.lon }),
                 alTocarBus = { tocado = it; Tacto.tic() },
                 resaltado = tocado,
-                seguir = if (siguiendo) bus?.let { it.lat to it.lon } else null,
+                seguir = null, seguirId = if (siguiendo) bus?.id else null,
                 abajo = abajo, pedido = pedido, centrarEn = Ubicacion.actual,
             )
         },
@@ -273,7 +273,7 @@ fun RutaScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                 alTocarPunto = { abrir(Capa.Paradero(it)) },
                 alTocarBus = { tocado = it; Tacto.tic() },
                 resaltado = tocado,
-                seguir = if (siguiendo) bus?.let { it.lat to it.lon } else null,
+                seguir = null, seguirId = if (siguiendo) bus?.id else null,
                 abajo = abajo, pedido = pedido, centrarEn = Ubicacion.actual,
             )
         },
@@ -1138,10 +1138,13 @@ private fun busQueViene(l: Leg, buses: List<Bus>): Pair<Int, Int>? = buses.mapNo
     val (rp, dp) = linea.proyectar(doubleArrayOf(l.from.lon, l.from.lat)) ?: return@mapNotNull null
     val (rb, _) = linea.proyectar(doubleArrayOf(b.lon, b.lat)) ?: return@mapNotNull null
     if (dp > 80 || rp <= rb + 20) return@mapNotNull null
-    val m = rp - rb
-    val v = (b.kmh?.takeIf { k -> k > 3 } ?: b.expectedKmh ?: 18.0).coerceIn(6.0, 50.0) / 3.6
-    // Minutos enteros que faltan, nunca redondeados hacia arriba.
-    (m / v / 60).toInt() to m.toInt()
+    val v = (b.kmh?.takeIf { k -> k > 3 } ?: b.expectedKmh ?: 15.0).coerceIn(6.0, 45.0) / 3.6
+    // El reporte tiene 1-2 min: el bus ya avanzó eso. Si con eso ya pasó la parada, no cuenta.
+    val edad = b.reportedAt?.let { r -> runCatching { java.time.Duration.between(java.time.Instant.parse(r), java.time.Instant.now()).seconds.toDouble() }.getOrNull() } ?: 0.0
+    val m = rp - rb - v * edad.coerceIn(0.0, 150.0)
+    if (m < -50) return@mapNotNull null
+    // Al menos 1 min y hacia arriba en este caso: decir «menos de 1» con un dato tan viejo prometería de más.
+    kotlin.math.ceil(m.coerceAtLeast(0.0) / v / 60).toInt().coerceAtLeast(1) to m.coerceAtLeast(0.0).toInt()
 }.minByOrNull { it.first }
 
 /** «Bus 1 de 2» o «Hacia el bus 2 de 2» cuando el viaje tiene más de un bus; si tiene uno, null. */

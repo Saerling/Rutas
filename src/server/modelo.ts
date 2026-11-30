@@ -133,8 +133,10 @@ export function ritmo(m: Modelo, ctx: Contexto, rd: Red, p: Patron, k: number): 
   if (horario <= 0) return null;
   const a = rd.paradas[p.s[k]], b = rd.paradas[p.s[k + 1]];
   const s = horario * razon(m, ctx, rd, p, k, ctx.hora);
-  const kmh = (metros(a[2], a[3], b[2], b[3]) / s) * 3.6;
-  return Number.isFinite(kmh) ? Math.round(Math.min(60, kmh) * 10) / 10 : null;
+  // Distancia en recta entre paradas / tiempo del tramo sobreestima unas 2 veces lo que se mide en vivo (no cuenta las
+  // paradas ni las curvas): 0,45 es la mediana medida (auditoría con 3555 buses). Tope de 35 km/h.
+  const kmh = (metros(a[2], a[3], b[2], b[3]) / s) * 3.6 * 0.45;
+  return Number.isFinite(kmh) ? Math.round(Math.min(35, kmh) * 10) / 10 : null;
 }
 
 // ───────────────────────── Estado (pantalla «Modelo de tiempos» de la app) ─────────────────────────

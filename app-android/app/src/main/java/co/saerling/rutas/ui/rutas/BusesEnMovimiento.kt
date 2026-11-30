@@ -173,7 +173,8 @@ class BusesEnMovimiento {
         val recorrido = sobre?.second
         if (vieja == null) {
             val rumboLinea = if (sobre != null) lineas[linea].puntoEn(recorrido!!).second else null
-            val rumbo = rumboLinea ?: b.bearing ?: 0.0
+            // Sin rumbo de la vía ni del feed: de dónde venía, o el que ya tenía (antes miraba al norte).
+            val rumbo = rumboLinea ?: b.bearing ?: b.from?.takeIf { it.size >= 2 }?.let { f -> Linea.rumbo(doubleArrayOf(f[0], f[1]), fix) } ?: rumbos[b.id] ?: 0.0
             // Con un solo reporte no hay velocidad medida: se usa el ritmo que el modelo de tiempos espera en ese tramo
             // a esta hora (o el de ciudad, para el bus que vas a tomar). Si el bus mira al revés de la línea, va hacia atrás.
             // Primero la velocidad que el servidor ya midió entre sus dos últimos reportes; si no, la del modelo.
@@ -185,7 +186,8 @@ class BusesEnMovimiento {
         }
         if (fixAt <= vieja.fixAt) return vieja
         val segundos = (fixAt - vieja.fixAt) / 1000.0
-        val dibujado = ubicar(vieja, ahora).first
+        // Desde donde se dibujó de verdad (antes, al perder el camino, volvía al reporte viejo y brincaba atrás).
+        val dibujado = dibujados[b.id] ?: ubicar(vieja, ahora).first
         var velocidad = vieja.velocidad; var este = vieja.este; var norte = vieja.norte; var rumbo = vieja.rumbo
         if (sobre != null && vieja.recorrido != null && vieja.linea == linea) {
             // Con signo: un bus que va en contra de la línea (la otra dirección por la misma calle) retrocede por ella.
@@ -231,9 +233,9 @@ class BusesEnMovimiento {
 
     /** Dónde va un bus fuera de la línea: sigue con la velocidad que traía y se acomoda desde donde estaba dibujado. */
     private fun ubicar(p: Pista, ahora: Long): Pair<LngLat, Double> {
-        // Sin camino ni línea no se sabe por dónde dobla: en línea recta solo un rato corto (si no, cruza manzanas).
-        val s = min(rodado(p, ahora), RECTA_S)
-        val meta = doubleArrayOf(p.fix[0] + p.este * s / (METROS_POR_GRADO * cos(rad(p.fix[1]))), p.fix[1] + p.norte * s / METROS_POR_GRADO)
+        // Sin camino ni línea no se sabe por dónde dobla: no se adivina en línea recta (cruzaba manzanas y terminaba en
+        // glorietas); solo se desliza desde donde estaba dibujado hasta su reporte nuevo.
+        val meta = p.fix
         val desde = p.desde ?: return meta to p.rumbo
         val k = min(1.0, (ahora - p.acomodoAt).toDouble() / ACOMODO_MS)
         val suave = k * k * (3 - 2 * k)
@@ -267,8 +269,9 @@ class BusesEnMovimiento {
         const val RECTA_S = 15.0
         /** Ritmo de ciudad para el bus que vas a tomar mientras solo tiene un reporte. */
         const val CRUCERO = 4.0
-        const val ALCANCE_S = 5.0
-        const val SALTO_M = 600.0
+        /** Con reportes de 1-2 min de edad la meta se mueve mucho: alcanzarla en 8 s y saltar solo si está a más de 2 km. */
+        const val ALCANCE_S = 8.0
+        const val SALTO_M = 2000.0
         const val GIRO = 0.09
         /**
          * Treinta cuadros por segundo (como Paradero, que mueve los buses en cada cuadro): a diez se veían los saltitos.

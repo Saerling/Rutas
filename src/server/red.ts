@@ -126,7 +126,7 @@ function rt<T>(archivo: string, ttl: number, leer: (b: Uint8Array) => T): Promis
 export interface Posiciones { ts: number; vehiculos: Vehiculo[]; porRuta: Map<string, Vehiculo[]> }
 
 /** Rastro corto por bus en esta instancia: dice hacia dónde va cuando la ida y la vuelta van por la misma vía. */
-const rastro = new Map<string, { lat: number; lon: number; ts: number }>();
+const rastro = new Map<string, { lat: number; lon: number; ts: number; mov: number | null }>();
 
 /**
  * Velocidad real de cada bus: el feed no la trae, así que se compara cada reporte con el anterior del mismo bus
@@ -281,10 +281,12 @@ export function ubicar(rd: Red, v: Vehiculo): Ubicado | null {
   const px = v.lon * MLON, py = v.lat * MLAT;
   const P = rd.paradas;
 
+  // Igual resultado si se llama varias veces con el mismo reporte (antes la segunda llamada perdía el rumbo y el bus
+  // cambiaba de sentido o de camino según quién preguntara primero).
   const previo = rastro.get(v.id);
-  let mov: number | null = null;
-  if (previo && metros(previo.lat, previo.lon, v.lat, v.lon) > 40) mov = rumbo(previo.lat, previo.lon, v.lat, v.lon);
-  if (!previo || metros(previo.lat, previo.lon, v.lat, v.lon) > 40 || v.ts - previo.ts > 420) rastro.set(v.id, { lat: v.lat, lon: v.lon, ts: v.ts });
+  if (!previo || v.ts - previo.ts > 420) rastro.set(v.id, { lat: v.lat, lon: v.lon, ts: v.ts, mov: null });
+  else if (v.ts > previo.ts && metros(previo.lat, previo.lon, v.lat, v.lon) > 40) rastro.set(v.id, { lat: v.lat, lon: v.lon, ts: v.ts, mov: rumbo(previo.lat, previo.lon, v.lat, v.lon) });
+  const mov = rastro.get(v.id)!.mov;
 
   const candidatos: { d: number; patron: Patron; k: number; f: number; g: number; s: number }[] = [];
   const reportada = rd.paradaIdx.get(v.paradaId);
@@ -421,9 +423,7 @@ export function caminoDesde(p: Patron, v: EnVia, atrasM = 200, adelanteM = 1500)
     const q = t[k];
     d += metros(previo[1], previo[0], q[1], q[0]);
     previo = q;
-    // Puntos muy seguidos sobran (pesan en la respuesta); se guarda uno cada ~30 m y siempre el último.
-    if (metros(ult[1], ult[0], q[1], q[0]) < 30 && k + 1 < t.length && d < adelanteM) continue;
-    adelante.push(q); ult = q;
+    adelante.push(q); ult = q; // el trazo ya viene simplificado: adelgazarlo más cortaba glorietas y retornos
   }
   const r = (x: number) => Math.round(x * 1e5) / 1e5;
   return [...atras.reverse(), [v.lon, v.lat] as [number, number], ...adelante].map(([x, y]) => [r(x), r(y)] as [number, number]);

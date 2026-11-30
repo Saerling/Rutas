@@ -42,10 +42,12 @@ def rdp(p, eps):
         return p
     (x1, y1), (x2, y2) = p[0], p[-1]
     dx, dy = x2 - x1, y2 - y1
-    n = math.hypot(dx, dy) or 1e-12
+    n = math.hypot(dx, dy)
     i, dm = 0, 0.0
     for k in range(1, len(p) - 1):
-        d = abs(dy * p[k][0] - dx * p[k][1] + x2 * y1 - y2 * x1) / n
+        # Rutas circulares (empiezan y terminan en el mismo punto): la distancia es al punto, no a una recta de largo 0.
+        # Antes todo daba 0 y el 43 % de los recorridos quedaba en un solo punto (sin trazo ni camino para los buses).
+        d = abs(dy * p[k][0] - dx * p[k][1] + x2 * y1 - y2 * x1) / n if n > 1e-12 else math.hypot(p[k][0] - x1, p[k][1] - y1)
         if d > dm:
             i, dm = k, d
     if dm > eps:

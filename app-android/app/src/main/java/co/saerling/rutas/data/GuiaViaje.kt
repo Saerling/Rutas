@@ -101,7 +101,9 @@ object GuiaViaje {
             val l = it.legs[tramo]
             val sig = it.legs[tramo + 1]
             val alFinal = d(yo, l.to)
-            if (alFinal < 80 || d(yo, sig.to) < alFinal && alFinal < 400) { tramo++; ultima = 0; cursor = 0 } else break
+            // En bus solo se pasa al siguiente tramo al llegar a la parada de bajada (antes, con un transbordo corto,
+            // decía «bájate aquí» hasta 400 m antes).
+            if (alFinal < 80 || (l.mode != "transit" && d(yo, sig.to) < alFinal && alFinal < 400)) { tramo++; ultima = 0; cursor = 0 } else break
         }
         val l = it.legs[tramo]
         var aviso = if (tramo != antes && it.legs[antes].mode == "transit" && avisados.add("aqui$antes")) AvisoGuia.BAJA_AQUI else AvisoGuia.NINGUNO

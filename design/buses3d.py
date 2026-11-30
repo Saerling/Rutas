@@ -6,7 +6,7 @@ SIS = {  # color, largo (m), forma — paleta y medidas de Paradero (MIT) + tran
  "zonal_especial": ("#7C62B0", 5.5, "bus"), "transmicable": ("#0FA3A8", 4.0, "bus"), "other": ("#8E8E93", 6.0, "bus")}
 W, H = 2.5, 2.9          # ancho y alto (m)
 PITCH = math.radians(50) # inclinación del mapa
-PXM = 14 * 4             # px por metro (x4 supermuestreo): 14 px/m a 2x (xhdpi), como los íconos planos
+PXM = 14 * 4             # px por metro (x4 supermuestreo): a escala de la calle, como los íconos planos
 TURNS = 32
 L = np.array([-0.35, 0.45, 0.82]); L /= np.linalg.norm(L)
 def hexrgb(h): return np.array([int(h[i:i+2], 16) for i in (1, 3, 5)], float)

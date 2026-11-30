@@ -113,6 +113,8 @@ fun Mapa(
     incidentes: List<co.saerling.rutas.data.Incidente> = emptyList(),
     /** Líneas por donde se mueven los buses ([lon, lat]); si no se dan, las de [tramos]. Deben cambiar poco. */
     lineasBuses: List<List<List<Double>>>? = null,
+    /** El bus que sigues: la cámara va con el bus dibujado (no con su reporte, que llega 1-2 min atrasado). */
+    seguirId: String? = null,
 ) {
     if (ModoPrueba.activo) { MapaFalso(modifier, puntos, tramos, buses); return }
     val ctx = LocalContext.current
@@ -155,7 +157,8 @@ fun Mapa(
                 }
                 m.addOnMapClickListener { ll ->
                     val pt = m.projection.toScreenLocation(ll)
-                    val bus = m.queryRenderedFeatures(android.graphics.RectF(pt.x - 24, pt.y - 24, pt.x + 24, pt.y + 24), "buses", "buses-codigo").firstOrNull()?.getStringProperty("id")
+                    val r = 22 * ctx.resources.displayMetrics.density
+                    val bus = m.queryRenderedFeatures(android.graphics.RectF(pt.x - r, pt.y - r, pt.x + r, pt.y + r), "buses", "buses-codigo").firstOrNull()?.getStringProperty("id")
                     val accionBus = alTocarBusActual.value
                     if (bus != null && accionBus != null) { accionBus(bus); return@addOnMapClickListener true }
                     val f = m.queryRenderedFeatures(pt, "puntos").firstOrNull()
@@ -283,15 +286,16 @@ fun Mapa(
                 iconImage(Expression.get("icono")), iconRotate(Expression.get("rumbo")), iconRotationAlignment("map"),
                 // Más grandes que antes: en el video se veían diminutos al nivel de zoom de una ruta.
                 iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(),
-                    Expression.stop(11, Expression.switchCase(foco, Expression.literal(0.7f), Expression.literal(0.5f))),
-                    Expression.stop(14, Expression.switchCase(foco, Expression.literal(1.1f), Expression.literal(0.82f))),
-                    Expression.stop(17, Expression.switchCase(foco, Expression.literal(1.7f), Expression.literal(1.3f))))),
+                    // A escala de la calle: un troncal mide ~30 dp a zoom 15,5 (antes ~73 dp: tapaba 2-3 cuadras y las esquinas).
+                    Expression.stop(11, Expression.switchCase(foco, Expression.literal(0.36f), Expression.literal(0.28f))),
+                    Expression.stop(14, Expression.switchCase(foco, Expression.literal(0.58f), Expression.literal(0.45f))),
+                    Expression.stop(17, Expression.switchCase(foco, Expression.literal(1.0f), Expression.literal(0.78f))))),
                 iconAllowOverlap(true), iconIgnorePlacement(true), symbolSortKey(Expression.get("foco")),
                 // Un bus que no reporta hace rato se ve atenuado: no se muestra una posición vieja como si fuera de ahora.
                 iconOpacity(Expression.switchCase(Expression.eq(Expression.get("viejo"), 1), Expression.literal(0.45f), Expression.literal(1f))),
             ))
             s.addLayer(SymbolLayer("buses-codigo", "buses").withProperties(
-                iconImage(Expression.get("etiqueta")), iconAnchor("top"), iconOffset(arrayOf(0f, 15f)),
+                iconImage(Expression.get("etiqueta")), iconAnchor("top"), iconOffset(arrayOf(0f, 11f)),
                 iconAllowOverlap(Expression.eq(Expression.get("foco"), 1)), iconOptional(true),
                 symbolSortKey(Expression.product(Expression.literal(-1), Expression.get("foco"))),
             ).apply { minZoom = 13f })
@@ -338,11 +342,13 @@ fun Mapa(
         movimiento.lineas(fuenteLineas.filter { it.size > 1 }.map { p -> Linea(p.filter { it.size >= 2 }.map { doubleArrayOf(it[0], it[1]) }) })
     }
     LaunchedEffect(buses, resaltado) { movimiento.reportar(buses, resaltado) }
+    val seguirIdActual = rememberUpdatedState(seguirId)
     LaunchedEffect(estilo, resaltado) {
         val s = estilo ?: return@LaunchedEffect
         val fuente = s.getSourceAs<GeoJsonSource>("buses") ?: return@LaunchedEffect
         var deLado = false
         var ultimoCuadro = 0L
+        var ultimaCam = 0L
         var vistos = 0
         var vacio = false
         while (true) {
@@ -355,6 +361,9 @@ fun Mapa(
             ultimoCuadro = t
             val cuadro = movimiento.cuadro(quieto)
             vistos = cuadro.size
+            seguirIdActual.value?.let { id -> cuadro.firstOrNull { it.id == id } }?.let { b ->
+                if (t - ultimaCam > 500) { ultimaCam = t; mapa?.easeCamera(CameraUpdateFactory.newLatLng(LatLng(b.en[1], b.en[0])), 480) }
+            }
             if (cuadro.isEmpty() && vacio) { kotlinx.coroutines.delay(300); continue }
             vacio = cuadro.isEmpty()
             // Con el mapa inclinado, cada bus usa el dibujo de lado que toca según hacia dónde va y cómo miras el mapa.
@@ -426,6 +435,10 @@ fun Mapa(
         } else if (pts.size == 1) m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(pts[0].first, pts[0].second), zoom), 650)
     }
     LaunchedEffect(mapa, bajoPx) { mapa?.setPadding(0, 0, 0, bajoPx) }
+    LaunchedEffect(mapa, seguirId) {
+        val m = mapa ?: return@LaunchedEffect
+        if (seguirId != null && m.cameraPosition.zoom < 15.5) m.animateCamera(CameraUpdateFactory.zoomTo(15.5), 600)
+    }
     LaunchedEffect(mapa, seguir) {
         val m = mapa ?: return@LaunchedEffect
         val p = seguir ?: return@LaunchedEffect

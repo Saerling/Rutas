@@ -137,6 +137,13 @@ object Abordaje {
      */
     private fun dondeVa(b: Bus, rep: Long, ahora: Long): Pair<Double, Double> {
         val kmh = b.kmh?.takeIf { it > 1 } ?: b.expectedKmh ?: return b.lat to b.lon
+        // Con su camino por las calles: avanza por ahí lo que lleva desde el reporte (mucho mejor que en línea recta).
+        b.camino?.filter { it.size >= 2 }?.takeIf { it.size >= 2 }?.let { c ->
+            val l = co.saerling.rutas.ui.rutas.Linea(c.map { doubleArrayOf(it[0], it[1]) })
+            val (rec, _) = l.proyectar(doubleArrayOf(b.lon, b.lat)) ?: return@let
+            val (p, _) = l.puntoEn(rec + kmh / 3.6 * ((ahora - rep).coerceIn(0, 120_000) / 1000.0))
+            return p[1] to p[0]
+        }
         val rumbo = b.bearing ?: return b.lat to b.lon
         val m = kmh / 3.6 * ((ahora - rep).coerceIn(0, 90_000) / 1000.0)
         val r = Math.toRadians(rumbo)
