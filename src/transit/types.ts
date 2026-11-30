@@ -124,6 +124,8 @@ export interface LiveBus extends Bus {
   trail?: [number, number][] | null;
   /** Ritmo esperado en el tramo en que va (modelo de tiempos), en km/h. */
   expectedKmh?: number | null;
+  /** Su recorrido desde un poco atrás hasta ~1,5 km adelante ([lon, lat]): por aquí se anima entre reportes. */
+  camino?: [number, number][] | null;
 }
 
 export type TrafficLevel = "fluido" | "moderado" | "lento";

@@ -267,9 +267,9 @@ fun Mapa(
                 iconImage(Expression.get("icono")), iconRotate(Expression.get("rumbo")), iconRotationAlignment("map"),
                 // Más grandes que antes: en el video se veían diminutos al nivel de zoom de una ruta.
                 iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(),
-                    Expression.stop(11, Expression.switchCase(foco, Expression.literal(0.8f), Expression.literal(0.6f))),
-                    Expression.stop(14, Expression.switchCase(foco, Expression.literal(1.35f), Expression.literal(1.05f))),
-                    Expression.stop(17, Expression.switchCase(foco, Expression.literal(2.1f), Expression.literal(1.6f))))),
+                    Expression.stop(11, Expression.switchCase(foco, Expression.literal(0.7f), Expression.literal(0.5f))),
+                    Expression.stop(14, Expression.switchCase(foco, Expression.literal(1.1f), Expression.literal(0.82f))),
+                    Expression.stop(17, Expression.switchCase(foco, Expression.literal(1.7f), Expression.literal(1.3f))))),
                 iconAllowOverlap(true), iconIgnorePlacement(true), symbolSortKey(Expression.get("foco")),
                 // Un bus que no reporta hace rato se ve atenuado: no se muestra una posición vieja como si fuera de ahora.
                 iconOpacity(Expression.switchCase(Expression.eq(Expression.get("viejo"), 1), Expression.literal(0.45f), Expression.literal(1f))),

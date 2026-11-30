@@ -85,7 +85,11 @@ class BusesEnMovimiento {
         val fixAt: Long, val fix: LngLat, val linea: Int, val recorrido: Double?,
         val velocidad: Double, val medida: Boolean, val este: Double, val norte: Double, val rumbo: Double,
         val desde: LngLat?, val acomodoAt: Long, val codigo: String?, val sistema: String?,
+        /** El camino propio del bus (su recorrido por las calles, del servidor): manda sobre las líneas del mapa. */
+        val propia: Linea? = null,
     )
+    /** Dónde se dibujó cada bus en el último cuadro: con un camino nuevo, sigue desde ahí sin saltar. */
+    private val dibujados = HashMap<String, LngLat>()
 
     private val pistas = HashMap<String, Pista>()
     private val rumbos = HashMap<String, Double>()
@@ -110,7 +114,7 @@ class BusesEnMovimiento {
         val ahora = System.currentTimeMillis()
         val vistos = buses.map { it.id }.toSet()
         for (b in buses) pistas[b.id] = seguir(pistas[b.id], b, b.id == enCamino, ahora)
-        pistas.keys.retainAll(vistos); rumbos.keys.retainAll(vistos); avances.keys.retainAll(vistos)
+        pistas.keys.retainAll(vistos); rumbos.keys.retainAll(vistos); avances.keys.retainAll(vistos); dibujados.keys.retainAll(vistos)
     }
 
     fun cuadro(quieto: Boolean): List<BusDibujado> {
@@ -119,7 +123,7 @@ class BusesEnMovimiento {
         ultimo = ahora
         return pistas.map { (id, p) ->
             var en = p.fix; var rumbo = p.rumbo
-            val linea = lineas.getOrNull(p.linea)
+            val linea = p.propia ?: lineas.getOrNull(p.linea)
             if (!quieto && linea != null && p.recorrido != null) {
                 val recorrido = avanzar(avances[id], p, ahora, segundos)
                 avances[id] = recorrido
@@ -132,6 +136,7 @@ class BusesEnMovimiento {
             val antes = rumbos[id]
             val final = if (quieto || antes == null) rumbo else girar(antes, rumbo, segundos)
             rumbos[id] = final
+            dibujados[id] = en
             BusDibujado(id, en, final, p.codigo, p.sistema, viejo = ahora - p.fixAt > VIEJO_MS * 0.75)
         }
     }
@@ -149,6 +154,20 @@ class BusesEnMovimiento {
         val fix = doubleArrayOf(b.lon, b.lat)
         val reportado = b.reportedAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: ahora
         val fixAt = min(ahora, reportado)
+        // Con su camino por las calles (lo manda el servidor), el bus se mueve por ahí: no corta manzanas en línea
+        // recta ni se pega a la línea de otra ruta. Cada reporte trae un camino nuevo y lo ya dibujado se re-ubica en él.
+        val camino = b.camino?.filter { it.size >= 2 }?.takeIf { it.size >= 2 }
+        if (camino != null) {
+            if (vieja != null && fixAt <= vieja.fixAt && vieja.propia != null) return vieja
+            val propia = Linea(camino.map { doubleArrayOf(it[0], it[1]) })
+            val rec = propia.proyectar(fix)?.first ?: 0.0
+            val medida = b.kmh?.takeIf { it > 1.0 }?.let { it / 3.6 }
+            val vel = min(TOPE, medida ?: b.expectedKmh?.takeIf { it > 0.5 }?.let { it / 3.6 } ?: if (enCamino) CRUCERO else 0.0)
+            val antes = dibujados[b.id]?.let { d -> propia.proyectar(d) }
+            if (antes != null && antes.second < 80) avances[b.id] = antes.first else avances.remove(b.id)
+            return Pista(fixAt, fix, -1, rec, vel, medida != null, 0.0, 0.0, propia.puntoEn(rec).second, null, ahora,
+                b.code ?: vieja?.codigo, b.system ?: vieja?.sistema, propia)
+        }
         val sobre = sobreLinea(fix)
         val linea = sobre?.first ?: -1
         val recorrido = sobre?.second

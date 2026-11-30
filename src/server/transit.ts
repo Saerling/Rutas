@@ -5,7 +5,7 @@ import type { Alert, Arrival, Bus, Feed, Health, IncomingBus, LiveBus, Nearby, T
 import type { AlertaRt, Vehiculo } from "./gtfsrt";
 import { conTomTom } from "./tomtom";
 import { contexto, ritmo, tiempos, type Contexto, type Modelo } from "./modelo";
-import { alertas, decodificar, enVia, faltan, marchas, metros, tramoEntre, normalizar, pasadasHoy, posiciones, red, relojBogota, rumbo, ubicar, type Patron, type Red, type Ubicado } from "./red";
+import { alertas, caminoDesde, decodificar, enVia, faltan, marchas, metros, tramoEntre, normalizar, pasadasHoy, posiciones, red, relojBogota, rumbo, ubicar, type Patron, type Red, type Ubicado } from "./red";
 
 /**
  * Todo sale de los datos abiertos de TransMilenio: el GTFS (índice "red") y sus feeds de GTFS Realtime.
@@ -297,7 +297,9 @@ function vivoDe(rd: Red, v: Vehiculo, mc: { m: Modelo; ctx: Contexto } | null = 
   }
   // Ritmo que el modelo espera en el tramo en que va: la app lo usa para mover el bus mientras llega el próximo reporte.
   const expectedKmh = mc && u ? ritmo(mc.m, mc.ctx, rd, u.patron, u.k) : null;
-  return { ...aBus(rd, v, u), routeId: v.rutaId, code: r.code, system: r.system, kmh: fresca?.kmh ?? null, from: fresca?.desde ?? null, trail, expectedKmh };
+  const via = u ? enVia(u.patron, v.lat, v.lon) : null;
+  const camino = via ? caminoDesde(u!.patron, via) : null;
+  return { ...aBus(rd, v, u), routeId: v.rutaId, code: r.code, system: r.system, kmh: fresca?.kmh ?? null, from: fresca?.desde ?? null, trail, expectedKmh, camino };
 }
 
 /** El paradero visible más cercano a un punto, para nombrar una zona. */

@@ -399,6 +399,36 @@ export function enVia(p: Patron, lat: number, lon: number, maxM = 60): EnVia | n
   return mejor;
 }
 
+/**
+ * El camino del bus por su recorrido, desde un poco atrás de donde va hasta ~1,5 km adelante ([lon, lat], en orden de
+ * marcha y con un punto cada ~30 m como mínimo). La app mueve el bus por aquí entre reportes: así sigue las calles y
+ * no corta manzanas en línea recta.
+ */
+export function caminoDesde(p: Patron, v: EnVia, atrasM = 200, adelanteM = 1500): [number, number][] {
+  const t = trazo(p);
+  const atras: [number, number][] = [];
+  let d = 0;
+  for (let k = v.i; k >= 0 && d < atrasM; k--) {
+    const q = t[k], prev = atras.length ? atras[atras.length - 1] : [v.lon, v.lat];
+    d += metros(prev[1], prev[0], q[1], q[0]);
+    atras.push(q);
+  }
+  const adelante: [number, number][] = [];
+  d = 0;
+  let ult: [number, number] = [v.lon, v.lat];
+  let previo: [number, number] = ult;
+  for (let k = v.i + 1; k < t.length && d < adelanteM; k++) {
+    const q = t[k];
+    d += metros(previo[1], previo[0], q[1], q[0]);
+    previo = q;
+    // Puntos muy seguidos sobran (pesan en la respuesta); se guarda uno cada ~30 m y siempre el último.
+    if (metros(ult[1], ult[0], q[1], q[0]) < 30 && k + 1 < t.length && d < adelanteM) continue;
+    adelante.push(q); ult = q;
+  }
+  const r = (x: number) => Math.round(x * 1e5) / 1e5;
+  return [...atras.reverse(), [v.lon, v.lat] as [number, number], ...adelante].map(([x, y]) => [r(x), r(y)] as [number, number]);
+}
+
 /** El pedazo de trazado entre dos puntos pegados a la vía, en orden de recorrido ([lon, lat]). Null si va hacia atrás o es muy largo. */
 export function tramoEntre(p: Patron, a: EnVia, b: EnVia, maxM = 1500): [number, number][] | null {
   if (b.i < a.i || (b.i === a.i && b.f < a.f)) return null;
