@@ -231,7 +231,8 @@ class BusesEnMovimiento {
 
     /** Dónde va un bus fuera de la línea: sigue con la velocidad que traía y se acomoda desde donde estaba dibujado. */
     private fun ubicar(p: Pista, ahora: Long): Pair<LngLat, Double> {
-        val s = rodado(p, ahora)
+        // Sin camino ni línea no se sabe por dónde dobla: en línea recta solo un rato corto (si no, cruza manzanas).
+        val s = min(rodado(p, ahora), RECTA_S)
         val meta = doubleArrayOf(p.fix[0] + p.este * s / (METROS_POR_GRADO * cos(rad(p.fix[1]))), p.fix[1] + p.norte * s / METROS_POR_GRADO)
         val desde = p.desde ?: return meta to p.rumbo
         val k = min(1.0, (ahora - p.acomodoAt).toDouble() / ACOMODO_MS)
@@ -262,6 +263,8 @@ class BusesEnMovimiento {
         /** Un reporte más viejo que esto se muestra donde quedó, sin moverlo. */
         const val VIEJO_MS = 200_000.0
         const val ACOMODO_MS = 3_000.0
+        /** Segundos que se extrapola en línea recta un bus sin camino (fuera de su recorrido o sin recorrido conocido). */
+        const val RECTA_S = 15.0
         /** Ritmo de ciudad para el bus que vas a tomar mientras solo tiene un reporte. */
         const val CRUCERO = 4.0
         const val ALCANCE_S = 5.0
