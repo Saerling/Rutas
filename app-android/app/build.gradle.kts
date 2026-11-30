@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "co.saerling.rutas"
-    compileSdk = 35
+    compileSdk = 36
     testOptions { unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "3g"; it.systemProperty("robolectric.graphicsMode", "NATIVE"); it.systemProperty("robolectric.pixelCopyRenderMode", "hardware"); it.systemProperty("roborazzi.test.record", "true") } } }
 
     defaultConfig {

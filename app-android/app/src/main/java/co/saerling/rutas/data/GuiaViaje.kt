@@ -201,9 +201,10 @@ class GuiaServicio : Service() {
 
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACCION_TERMINAR) { GuiaViaje.terminar(this); stopSelf(); return START_NOT_STICKY }
         crearCanales(this)
         val tipo = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-        ServiceCompat.startForeground(this, NOTI, notificacion("Viaje en curso", "Buscando tu ubicación…", false), tipo)
+        ServiceCompat.startForeground(this, NOTI, notificacion("Viaje en curso", "Buscando tu ubicación…", false, viaje = GuiaViaje.viaje, guia = Guia.Esperando), tipo)
         if (escucha == null && ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             val lm = getSystemService(LOCATION_SERVICE) as LocationManager
             val l = LocationListener { loc: Location -> alMoverse(loc.latitude to loc.longitude) }
@@ -219,7 +220,7 @@ class GuiaServicio : Service() {
         val aviso = GuiaViaje.actualizar(yo)
         val (t, d) = GuiaViaje.texto(it, GuiaViaje.guia)
         val fuerte = aviso == AvisoGuia.BAJATE || aviso == AvisoGuia.BAJA_AQUI
-        getSystemService(NotificationManager::class.java).notify(NOTI, notificacion(t, d, aviso != AvisoGuia.NINGUNO, progreso = progreso(it, GuiaViaje.guia)))
+        getSystemService(NotificationManager::class.java).notify(NOTI, notificacion(t, d, aviso != AvisoGuia.NINGUNO, viaje = it, guia = GuiaViaje.guia))
         if (aviso != AvisoGuia.NINGUNO) vibrar(fuerte)
         if (GuiaViaje.guia is Guia.Llegaste) { getSystemService(NotificationManager::class.java).notify(NOTI + 1, notificacion("Llegaste", it.legs.last().to.name, true, fija = false)); GuiaViaje.terminar(this) }
     }
@@ -229,25 +230,143 @@ class GuiaServicio : Service() {
         if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(if (fuerte) longArrayOf(0, 400, 200, 400, 200, 600) else longArrayOf(0, 180, 120, 180), -1))
     }
 
-    /** Barra de progreso de la notificación: paradas del tramo en bus o trecho recorrido a pie. */
-    private fun progreso(it: Itinerary, g: Guia): Pair<Int, Int>? = when (g) {
-        is Guia.EnBus -> g.total to g.ultima
-        is Guia.EnParada -> it.legs[g.tramo].paradas().lastIndex to 0
-        is Guia.Caminando -> 100 to (g.progreso * 100).toInt()
-        else -> null
-    }
-
-    private fun notificacion(titulo: String, texto: String, alerta: Boolean, fija: Boolean = true, progreso: Pair<Int, Int>? = null): Notification {
+    /**
+     * La notificación del viaje, pensada como las «Live Activities»: título grande con lo que toca hacer, la ruta y la
+     * hora de llegada arriba, cuenta regresiva hasta llegar, insignia de la ruta, botón para terminar y una barra con un
+     * tramo por cada parte del viaje (a pie en gris, cada bus en su color), un punto por cada transbordo y el bus (o la
+     * persona) avanzando. En Android 16 es un «Live Update» (ProgressStyle): sale arriba del todo, en la pantalla de
+     * bloqueo y, en Samsung, en la Now Bar; antes, una barra de progreso normal con lo mismo.
+     */
+    private fun notificacion(titulo: String, texto: String, alerta: Boolean, fija: Boolean = true, viaje: Itinerary? = null, guia: Guia = Guia.Esperando): Notification {
         val abrir = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, if (alerta) CANAL_ALERTA else CANAL_VIAJE)
-            .setSmallIcon(R.drawable.ic_noti).setContentTitle(titulo).setContentText(texto)
+        val terminar = PendingIntent.getService(this, 1, Intent(this, GuiaServicio::class.java).setAction(ACCION_TERMINAR), PendingIntent.FLAG_IMMUTABLE)
+        val canal = if (alerta) CANAL_ALERTA else CANAL_VIAJE
+        val tramo = viaje?.let { v -> guia.tramoActual?.let { t -> v.legs.getOrNull(t) } }
+        val bus = tramo?.takeIf { it.mode == "transit" } ?: viaje?.legs?.firstOrNull { it.mode == "transit" }
+        val color = colorRuta(bus?.system)
+        val llegada = viaje?.let { v -> runCatching { java.time.OffsetDateTime.parse(v.end).toInstant().toEpochMilli() }.getOrNull() }
+        val sub = listOfNotNull(bus?.let { codigoVisible(it.code, it.headsign) }, viaje?.let { v -> "Llegas ${horaCorta(v.end)}" }).joinToString(" · ").ifEmpty { null }
+        val insignia = bus?.let { insignia(codigoVisible(it.code, it.headsign), color) }
+        val chip = chipCorto(guia, llegada)
+        if (Build.VERSION.SDK_INT >= 36 && viaje != null && fija) {
+            val b = Notification.Builder(this, canal)
+                .setSmallIcon(R.drawable.ic_noti).setContentTitle(titulo).setContentText(texto)
+                .setSubText(sub).setColor(color).setOngoing(true).setOnlyAlertOnce(!alerta).setContentIntent(abrir)
+                .setCategory(Notification.CATEGORY_NAVIGATION).setVisibility(Notification.VISIBILITY_PUBLIC)
+                .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_noti), "Terminar viaje", terminar).build())
+                .setStyle(estiloProgreso(viaje, guia))
+            insignia?.let { b.setLargeIcon(it) }
+            if (llegada != null && llegada > System.currentTimeMillis()) b.setWhen(llegada).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+            // Pide subirla a «Live Update» (Android 16 QPR1+) y el texto del chip; por las claves, así compila con el SDK 36.
+            b.addExtras(android.os.Bundle().apply {
+                putBoolean("android.requestPromotedOngoing", true)
+                chip?.let { c -> putString("android.shortCriticalText", c) }
+            })
+            return b.build()
+        }
+        val (max, va) = progresoTotal(viaje, guia)
+        return NotificationCompat.Builder(this, canal)
+            .setSmallIcon(R.drawable.ic_noti).setContentTitle(titulo).setContentText(texto).setSubText(sub)
             .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
-            .apply { progreso?.let { (max, va) -> setProgress(max.coerceAtLeast(1), va.coerceIn(0, max.coerceAtLeast(1)), false) } }
-            .setOngoing(fija).setOnlyAlertOnce(!alerta).setContentIntent(abrir)
-            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .apply {
+                insignia?.let { setLargeIcon(it) }
+                if (viaje != null && fija) setProgress(max, va, guia is Guia.Esperando)
+                if (fija && llegada != null && llegada > System.currentTimeMillis()) setWhen(llegada).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                if (fija && viaje != null) addAction(R.drawable.ic_noti, "Terminar viaje", terminar)
+            }
+            .setColor(color).setOngoing(fija).setOnlyAlertOnce(!alerta).setContentIntent(abrir)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(if (alerta) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
             .build()
     }
+
+    /** Cuánto llevas del viaje entero, en una escala de 0 a 1000, según los minutos de cada tramo. */
+    private fun progresoTotal(v: Itinerary?, g: Guia): Pair<Int, Int> {
+        if (v == null) return 1000 to 0
+        val pesos = v.legs.map { it.minutes.coerceAtLeast(1).toDouble() }
+        val total = pesos.sum()
+        val t = g.tramoActual ?: return 1000 to (if (g is Guia.Llegaste) 1000 else 0)
+        val dentro = when (g) {
+            is Guia.EnBus -> if (g.total > 0) g.ultima.toDouble() / g.total else 0.0
+            is Guia.Caminando -> g.progreso.toDouble()
+            else -> 0.0
+        }
+        val hecho = pesos.take(t).sum() + pesos[t] * dentro
+        return 1000 to (hecho / total * 1000).toInt().coerceIn(0, 1000)
+    }
+
+    @androidx.annotation.RequiresApi(36)
+    private fun estiloProgreso(v: Itinerary, g: Guia): Notification.ProgressStyle {
+        val pesos = v.legs.map { it.minutes.coerceAtLeast(1).toDouble() }
+        val total = pesos.sum()
+        val segmentos = v.legs.mapIndexed { i, l ->
+            Notification.ProgressStyle.Segment((pesos[i] / total * 1000).toInt().coerceAtLeast(1))
+                .setColor(if (l.mode == "transit") colorRuta(l.system) else 0xFF8E8E93.toInt())
+        }
+        // Un punto donde subes y donde te bajas de cada bus (los transbordos), sin repetir.
+        var acum = 0.0
+        val puntos = mutableListOf<Notification.ProgressStyle.Point>()
+        v.legs.forEachIndexed { i, l ->
+            val ini = (acum / total * 1000).toInt(); acum += pesos[i]
+            val fin = (acum / total * 1000).toInt()
+            if (l.mode == "transit") {
+                if (ini in 1..999 && puntos.none { it.position == ini }) puntos += Notification.ProgressStyle.Point(ini).setColor(colorRuta(l.system))
+                if (fin in 1..999 && puntos.none { it.position == fin }) puntos += Notification.ProgressStyle.Point(fin).setColor(colorRuta(l.system))
+            }
+        }
+        val enBus = g is Guia.EnBus || g is Guia.EnParada
+        val tramo = g.tramoActual?.let { v.legs.getOrNull(it) }
+        val rastreador = rastreador(if (enBus) R.drawable.ic_noti_bus else R.drawable.ic_noti_pie, if (enBus) colorRuta(tramo?.system) else 0xFF4C8DFF.toInt())
+        return Notification.ProgressStyle()
+            .setStyledByProgress(true)
+            .setProgressSegments(segmentos)
+            .setProgressPoints(puntos.take(8))
+            .setProgress(progresoTotal(v, g).second)
+            .setProgressTrackerIcon(rastreador)
+            .setProgressIndeterminate(g is Guia.Esperando)
+    }
+
+    /** Lo que cabe en el chip de la barra de estado: «4 paradas», «Bájate», «320 m» o los minutos que faltan. */
+    private fun chipCorto(g: Guia, llegada: Long?): String? = when (g) {
+        is Guia.EnBus -> if (g.bajarYa) "Bájate" else "${g.faltan} par."
+        is Guia.EnParada -> "Espera"
+        is Guia.Caminando -> if (g.metros >= 1000) "%.1f km".format(g.metros / 1000.0) else "${g.metros} m"
+        Guia.Llegaste -> "Llegaste"
+        else -> llegada?.let { "${((it - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)} min" }
+    }
+
+    /** Círculo del color de la ruta con el bus (o la persona) en blanco: el que avanza por la barra. */
+    private fun rastreador(res: Int, color: Int): android.graphics.drawable.Icon {
+        val lado = (28 * resources.displayMetrics.density).toInt()
+        val bmp = android.graphics.Bitmap.createBitmap(lado, lado, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        c.drawCircle(lado / 2f, lado / 2f, lado / 2f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+        androidx.core.content.ContextCompat.getDrawable(this, res)?.let { d -> val m = (lado * 0.2f).toInt(); d.setBounds(m, m, lado - m, lado - m); d.setTint(android.graphics.Color.WHITE); d.draw(c) }
+        return android.graphics.drawable.Icon.createWithBitmap(bmp)
+    }
+
+    /** La insignia de la ruta (código en blanco sobre su color), como en la app. */
+    private fun insignia(codigo: String, color: Int): android.graphics.Bitmap {
+        val d = resources.displayMetrics.density
+        val lado = (48 * d).toInt()
+        val bmp = android.graphics.Bitmap.createBitmap(lado, lado, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        c.drawRoundRect(0f, 0f, lado.toFloat(), lado.toFloat(), 14 * d, 14 * d, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = android.graphics.Color.WHITE; textAlign = android.graphics.Paint.Align.CENTER
+            typeface = runCatching { androidx.core.content.res.ResourcesCompat.getFont(this@GuiaServicio, R.font.inter_bold) }.getOrNull() ?: android.graphics.Typeface.DEFAULT_BOLD
+            textSize = 17 * d
+        }
+        val ancho = p.measureText(codigo)
+        if (ancho > lado * 0.84f) p.textSize *= lado * 0.84f / ancho
+        c.drawText(codigo, lado / 2f, lado / 2f - (p.descent() + p.ascent()) / 2f, p)
+        return bmp
+    }
+
+    private fun horaCorta(iso: String): String = runCatching {
+        java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.of("America/Bogota")).toLocalTime()
+            .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.forLanguageTag("es-CO")))
+    }.getOrDefault("")
 
     override fun onDestroy() {
         escucha?.let { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(it) }
@@ -259,6 +378,13 @@ class GuiaServicio : Service() {
         const val NOTI = 4101
         const val CANAL_VIAJE = "viaje"
         const val CANAL_ALERTA = "bajarse"
+        const val ACCION_TERMINAR = "co.saerling.rutas.TERMINAR_VIAJE"
+        /** Los colores de cada sistema (los mismos del mapa), para la notificación. */
+        fun colorRuta(s: String?): Int = when (s) {
+            "troncal", "dual" -> 0xFFD7262C.toInt(); "zonal_urbano" -> 0xFF2F6FC6.toInt(); "alimentador" -> 0xFF3FA34D.toInt()
+            "zonal_complementario" -> 0xFFF08A24.toInt(); "zonal_especial" -> 0xFF8B5CB8.toInt(); "transmicable" -> 0xFF0FA3A8.toInt()
+            else -> 0xFFD7262C.toInt()
+        }
         fun crearCanales(c: Context) {
             if (Build.VERSION.SDK_INT < 26) return
             val nm = c.getSystemService(NotificationManager::class.java)

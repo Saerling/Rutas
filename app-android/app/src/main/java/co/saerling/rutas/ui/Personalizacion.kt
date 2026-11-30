@@ -250,7 +250,7 @@ private fun ContenidoSeccion(s: SeccionP, almacen: Almacen, onBibliotecaFx: () -
             ) { a ->
                 Box(Modifier.fillMaxSize().background(if (a == AnimArranque.NINGUNA) LectorColors.Bg else Color.Black), Alignment.Center) {
                     when (a) {
-                        AnimArranque.PUNTOS -> LogoApp(Modifier.size(84.dp), conFondo = false)
+                        AnimArranque.RUTA, AnimArranque.PUNTOS -> LogoApp(Modifier.size(84.dp), conFondo = false)
                         AnimArranque.RAPIDA -> LogoApp(Modifier.size(46.dp).graphicsLayer { alpha = 0.55f }, conFondo = false)
                         AnimArranque.NINGUNA -> VistaBarra(Aspecto.superficie, Modifier.align(Alignment.BottomCenter))
                     }

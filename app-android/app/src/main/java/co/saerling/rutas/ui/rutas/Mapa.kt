@@ -279,7 +279,10 @@ fun Mapa(
         val fuente = s.getSourceAs<GeoJsonSource>("buses") ?: return@LaunchedEffect
         while (true) {
             val quieto = co.saerling.rutas.ui.Mov.reducido
-            fuente.setGeoJson(FeatureCollection.fromFeatures(movimiento.cuadro(quieto).map { b ->
+            // Al ritmo de la pantalla (no un temporizador suelto): cada cuadro cae justo antes de dibujar.
+            androidx.compose.runtime.withFrameNanos { }
+            val cuadro = movimiento.cuadro(quieto)
+            fuente.setGeoJson(FeatureCollection.fromFeatures(cuadro.map { b ->
                 Feature.fromGeometry(Point.fromLngLat(b.en[0], b.en[1])).apply {
                     addStringProperty("id", b.id)
                     addStringProperty("icono", BusesEnMovimiento.icono(b.sistema))
@@ -288,7 +291,7 @@ fun Mapa(
                     addNumberProperty("foco", if (b.id == resaltado) 1 else 0)
                 }
             }))
-            kotlinx.coroutines.delay(if (quieto) BusesEnMovimiento.QUIETO_MS else BusesEnMovimiento.CUADRO_MS)
+            kotlinx.coroutines.delay(when { quieto -> BusesEnMovimiento.QUIETO_MS; cuadro.size > BusesEnMovimiento.MUCHOS -> BusesEnMovimiento.CUADRO_LLENO_MS; else -> BusesEnMovimiento.CUADRO_MS })
         }
     }
     LaunchedEffect(estilo, buses, trafico) {

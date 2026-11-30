@@ -15,6 +15,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -449,8 +452,10 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit) {
                 Mapa(
                     Modifier.fillMaxSize(), buses = busesViaje, alTocarBus = { b -> tocadoViaje = if (tocadoViaje == b) null else b; Tacto.tic() }, resaltado = tocadoViaje,
                     centro = it.legs.first().from.let { s -> s.lat to s.lon }, zoom = 13.0,
-                    puntos = it.legs.filter { l -> l.mode == "transit" }.flatMapIndexed { k, l -> val e = l.system == "troncal" || l.system == "dual"; listOf(PuntoMapa("a$k", l.from.lat, l.from.lon, true, e), PuntoMapa("b$k", l.to.lat, l.to.lon, true, e)) },
-                    tramos = it.legs.map { l -> TramoMapa(l.path, if (l.mode == "transit") colorSistema(l.system) else LectorColors.Muted, discontinuo = l.mode != "transit") },
+                    puntos = it.legs.filter { l -> l.mode == "transit" }.flatMapIndexed { k, l -> val e = l.system == "troncal" || l.system == "dual"; listOf(PuntoMapa("a$k", l.from.lat, l.from.lon, true, e), PuntoMapa("b$k", l.to.lat, l.to.lon, true, e)) } +
+                        // Mientras vas en un bus, sus paradas intermedias (las que cuenta la guía) también se ven en el mapa.
+                        (if (guiando) paradasIntermedias(it, guia) else emptyList()),
+                    tramos = if (guiando) tramosGuiados(it, guia, yo) else it.legs.map { l -> TramoMapa(l.path, if (l.mode == "transit") colorSistema(l.system) else LectorColors.Muted, discontinuo = l.mode != "transit") },
                     yo = yo, encuadrar = it.legs.flatMap { l -> listOf(l.from.lat to l.from.lon, l.to.lat to l.to.lon) },
                     abajo = abajo, pedido = pedido, centrarEn = yo,
                 )
@@ -545,23 +550,113 @@ private fun TarjetaGuia(it: Itinerary, guia: Guia, terminar: () -> Unit) {
                 Icon(Icons.Rounded.Close, "Terminar viaje", tint = tinta)
             }
         }
-        // Por dónde vas: la cuenta de paradas (o del trecho a pie) se llena a medida que avanzas.
+        // Por dónde vas: una pista con cada parada (las pasadas llenas) y el bus deslizándose por ella.
         val paradasTramo = tramo?.paradas()?.lastIndex ?: 0
         val (hecho, total, rotulo) = when (guia) {
-            is Guia.EnBus -> Triple(guia.ultima, guia.total, "Parada ${guia.ultima} de ${guia.total}")
+            is Guia.EnBus -> Triple(guia.ultima, guia.total, "Parada ${guia.ultima} de ${guia.total} · faltan ${guia.faltan}")
             is Guia.EnParada -> Triple(0, paradasTramo, "Esperando el bus · $paradasTramo paradas")
-            is Guia.Caminando -> Triple((guia.progreso * 100).toInt(), 100, "A pie · ${(guia.progreso * 100).toInt()} %")
+            is Guia.Caminando -> Triple((guia.progreso * 100).toInt(), 100, "A pie · ${guia.metros} m")
             else -> Triple(0, 0, "")
         }
         if (total > 0) {
-            val fraccion by animateFloatAsState(hecho.toFloat() / total, tween(500), label = "avance")
-            Spacer(Modifier.height(if (compacta) 8.dp else 12.dp))
-            Box(Modifier.fillMaxWidth().height(if (compacta) 4.dp else 6.dp).clip(SuaveShape(3.dp)).background(tinta.copy(alpha = 0.14f))) {
-                Box(Modifier.fillMaxWidth(fraccion).fillMaxHeight().clip(SuaveShape(3.dp)).background(if (urgente) Color.White else acento))
-            }
-            if (!compacta) Row(Modifier.padding(top = 6.dp)) {
+            val fraccion by animateFloatAsState(hecho.toFloat() / total, spring(dampingRatio = 0.8f, stiffness = 120f), label = "avance")
+            Spacer(Modifier.height(if (compacta) 8.dp else 14.dp))
+            PistaGuia(
+                fraccion = fraccion, paradas = if (guia is Guia.Caminando || compacta) 0 else total, hechas = hecho,
+                acento = if (urgente) Color.White else acento, tinta = tinta, aPie = guia is Guia.Caminando, compacta = compacta,
+            )
+            if (!compacta) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(rotulo, style = LectorType.Label, color = suave, modifier = Modifier.weight(1f))
-                Text(cualBus(it, guia) ?: "Paso ${(guia.tramoActual ?: 0) + 1} de ${it.legs.size}", style = LectorType.Label, color = suave)
+                Text(llegadaGuia(it) ?: cualBus(it, guia) ?: "Paso ${(guia.tramoActual ?: 0) + 1} de ${it.legs.size}", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = tinta)
+            }
+        }
+    }
+}
+
+/** Gris de lo ya recorrido en el mapa: queda de referencia, pero lo que falta resalta. */
+private val Recorrido = Color(0xFF55565C)
+
+/**
+ * Los tramos del viaje mientras te guiamos: lo que ya hiciste en gris y lo que falta en su color; el tramo en el que
+ * vas se parte justo donde estás, así la línea «se va comiendo» a medida que avanzas.
+ */
+private fun tramosGuiados(it: Itinerary, guia: Guia, yo: Pair<Double, Double>?): List<TramoMapa> {
+    val actual = guia.tramoActual ?: if (guia is Guia.Llegaste) it.legs.size else -1
+    return it.legs.flatMapIndexed { i, l ->
+        val color = if (l.mode == "transit") colorSistema(l.system) else LectorColors.Muted
+        val pie = l.mode != "transit"
+        when {
+            i < actual -> listOf(TramoMapa(l.path, Recorrido, pie))
+            i > actual || yo == null || l.path.size < 2 -> listOf(TramoMapa(l.path, color, pie))
+            else -> {
+                val k = l.path.indices.minByOrNull { j -> val p = l.path[j]; if (p.size < 2) Double.MAX_VALUE else metrosEntre(yo, p[1] to p[0]) } ?: 0
+                listOf(TramoMapa(l.path.take(k + 1), Recorrido, pie), TramoMapa(l.path.drop(k), color, pie))
+            }
+        }
+    }
+}
+
+/** Las paradas entre la de subida y la de bajada del bus en el que vas (o que esperas). */
+private fun paradasIntermedias(it: Itinerary, guia: Guia): List<PuntoMapa> {
+    val t = when (guia) { is Guia.EnBus -> guia.tramo; is Guia.EnParada -> guia.tramo; else -> return emptyList() }
+    val l = it.legs.getOrNull(t)?.takeIf { l -> l.mode == "transit" } ?: return emptyList()
+    val e = l.system == "troncal" || l.system == "dual"
+    return l.stops.mapIndexed { k, s -> PuntoMapa("m$t-$k", s.lat, s.lon, estacion = e) }
+}
+
+/** «Llegas 7:09 · 12 min», contando desde ahora; null si ya pasó la hora o no se sabe. */
+private fun llegadaGuia(it: Itinerary): String? = runCatching {
+    val fin = java.time.OffsetDateTime.parse(it.end).toInstant()
+    val min = java.time.Duration.between(java.time.Instant.now(), fin).toMinutes()
+    if (min < 0) null else "Llegas ${hora(it.end)} · ${if (min < 1) "ya" else "$min min"}"
+}.getOrNull()
+
+/**
+ * La pista del viaje: línea base, lo recorrido en el color de la ruta, un punto por parada (llenos los que ya pasaste,
+ * el destino con anillo) y el bus (o la persona, a pie) en una cápsula que se desliza con resorte y late suave.
+ */
+@Composable
+private fun PistaGuia(fraccion: Float, paradas: Int, hechas: Int, acento: Color, tinta: Color, aPie: Boolean, compacta: Boolean) {
+    val icono = androidx.compose.ui.graphics.vector.rememberVectorPainter(if (aPie) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.DirectionsBus)
+    val latido = rememberInfiniteTransition(label = "latido")
+    val halo by latido.animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "halo")
+    val alto = if (compacta) 14.dp else 30.dp
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(alto)) {
+        val cy = size.height / 2f
+        val cap = if (compacta) 10.dp.toPx() else 26.dp.toPx()
+        val x0 = cap / 2f; val x1 = size.width - cap / 2f
+        val grosor = if (compacta) 3.dp.toPx() else 4.dp.toPx()
+        val xa = x0 + (x1 - x0) * fraccion.coerceIn(0f, 1f)
+        val linea = androidx.compose.ui.graphics.StrokeCap.Round
+        if (aPie) {
+            drawLine(tinta.copy(alpha = 0.22f), Offset(x0, cy), Offset(x1, cy), grosor, linea, androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(1f, grosor * 2.2f)))
+            drawLine(acento, Offset(x0, cy), Offset(xa, cy), grosor, linea, androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(1f, grosor * 2.2f)))
+        } else {
+            drawLine(tinta.copy(alpha = 0.16f), Offset(x0, cy), Offset(x1, cy), grosor, linea)
+            drawLine(acento, Offset(x0, cy), Offset(xa, cy), grosor, linea)
+        }
+        // Paradas: con muchas se dibujan más pequeñas para que no se amontonen.
+        if (paradas in 1..40) {
+            val r = if (paradas > 18) 2.2.dp.toPx() else 3.2.dp.toPx()
+            for (k in 0..paradas) {
+                val x = x0 + (x1 - x0) * k / paradas
+                if (k == paradas) {
+                    drawCircle(tinta, 6.dp.toPx(), Offset(x, cy))
+                    drawCircle(acento, 2.6.dp.toPx(), Offset(x, cy))
+                } else if (k <= hechas) drawCircle(acento, r, Offset(x, cy))
+                else {
+                    drawCircle(Color.Black.copy(alpha = 0.35f), r + 1.dp.toPx(), Offset(x, cy))
+                    drawCircle(tinta.copy(alpha = 0.55f), r, Offset(x, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(1.4.dp.toPx()))
+                }
+            }
+        }
+        // El vehículo: halo que late, cápsula del color de la ruta y el ícono en blanco.
+        if (!compacta && !Mov.reducido) drawCircle(acento.copy(alpha = 0.35f * (1f - halo)), cap / 2f + 10.dp.toPx() * halo, Offset(xa, cy))
+        drawRoundRect(acento, Offset(xa - cap / 2f, cy - cap / 2f), androidx.compose.ui.geometry.Size(cap, cap), androidx.compose.ui.geometry.CornerRadius(cap / 2f))
+        if (!compacta) {
+            val lado = cap * 0.62f
+            translate(xa - lado / 2f, cy - lado / 2f) {
+                with(icono) { draw(androidx.compose.ui.geometry.Size(lado, lado), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(if (acento == Color.White) Color.Black else Color.White)) }
             }
         }
     }

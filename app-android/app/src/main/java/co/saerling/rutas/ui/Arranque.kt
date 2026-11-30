@@ -61,7 +61,12 @@ private val Caida = CubicBezierEasing(0.55f, 0f, 0.8f, 0.2f)
  */
 @Composable
 fun ArranqueOverlay(alTerminar: () -> Unit) {
-    // «Puntos» (por defecto): el icono de puntos se cierra en una lente y escribe el nombre. Ver AperturaPuntos.
+    // «Ruta» (por defecto): la ruta del icono se dibuja, el bus la recorre y el destino se abre en la app.
+    if (Aspecto.arranque == AnimArranque.RUTA && !MovimientoReducido.activo) {
+        AperturaRuta(alRevelar = { ArranqueRevelado.valor = it }, alTerminar = alTerminar)
+        return
+    }
+    // «Puntos»: el icono de puntos se cierra en una lente y escribe el nombre. Ver AperturaPuntos.
     if (Aspecto.arranque == AnimArranque.PUNTOS && !MovimientoReducido.activo) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
         val tipo = remember { runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.inter_bold) }.getOrNull() }

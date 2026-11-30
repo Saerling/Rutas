@@ -77,7 +77,7 @@ class BusDibujado(val id: String, val en: LngLat, val rumbo: Double, val codigo:
 
 /**
  * El movimiento de los buses entre reportes. [reportar] se llama con cada lista nueva del servidor y
- * [cuadro] en cada cuadro de dibujo (cada 100 ms, o cada segundo con movimiento reducido).
+ * [cuadro] en cada cuadro de dibujo (unos 30 por segundo, o uno por segundo con movimiento reducido).
  */
 class BusesEnMovimiento {
     private class Pista(
@@ -124,7 +124,7 @@ class BusesEnMovimiento {
                 val (aqui, r) = ubicar(p, ahora); en = aqui; rumbo = r
             }
             val antes = rumbos[id]
-            val final = if (quieto || antes == null) rumbo else girar(antes, rumbo)
+            val final = if (quieto || antes == null) rumbo else girar(antes, rumbo, segundos)
             rumbos[id] = final
             BusDibujado(id, en, final, p.codigo, p.sistema)
         }
@@ -202,9 +202,11 @@ class BusesEnMovimiento {
     }
 
     /** Gira una parte de lo que le falta en cada cuadro, para tomar la esquina en vez de voltearse de golpe. */
-    private fun girar(desde: Double, hacia: Double): Double {
+    private fun girar(desde: Double, hacia: Double, segundos: Double): Double {
         val giro = ((hacia - desde + 540) % 360) - 180
-        return if (abs(giro) < 0.5) hacia else (desde + giro * GIRO + 360) % 360
+        // GIRO es la parte por décima de segundo: igual de suave a 10 o a 60 cuadros por segundo.
+        val parte = 1 - Math.pow(1 - GIRO, segundos * 10)
+        return if (abs(giro) < 0.5) hacia else (desde + giro * parte + 360) % 360
     }
 
     companion object {
@@ -222,8 +224,13 @@ class BusesEnMovimiento {
         const val ALCANCE_S = 5.0
         const val SALTO_M = 600.0
         const val GIRO = 0.09
-        /** Diez cuadros por segundo: los buses van a pocos metros por segundo y queda tiempo para el resto de la app. */
-        const val CUADRO_MS = 100L
+        /**
+         * Treinta cuadros por segundo (como Paradero, que mueve los buses en cada cuadro): a diez se veían los saltitos.
+         * Con muchos buses en pantalla baja a [CUADRO_LLENO_MS] para dejar tiempo al resto de la app.
+         */
+        const val CUADRO_MS = 33L
+        const val CUADRO_LLENO_MS = 50L
+        const val MUCHOS = 220
         const val QUIETO_MS = 1_000L
 
         /** Los íconos de Paradero: un bus pequeño visto desde arriba, del color de su sistema. */
