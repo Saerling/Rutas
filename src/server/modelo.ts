@@ -33,15 +33,17 @@ async function bajar(): Promise<Modelo | null> {
   return { ...m, festSet: new Set(m.festivos), col: Object.fromEntries(m.caracteristicas.map((c, i) => [c, i])) };
 }
 
-/** Una descarga por instancia, renovada cada 6 h (el modelo se reentrena a diario). */
+/** Una descarga por instancia, renovada cada hora (el modelo se reentrena cada hora). */
 export function modelo(): Promise<Modelo | null> {
-  if (!cargando || Date.now() - cargadoEn > 6 * 3600_000) {
+  if (!cargando || Date.now() - cargadoEn > (sinModelo ? 10 * 60_000 : 3600_000)) {
     cargadoEn = Date.now();
     const antes = cargando;
-    cargando = bajar().catch(() => (antes ? antes : null));
+    cargando = bajar().catch(() => (antes ? antes : null)).then((m) => { sinModelo = !m; return m; });
   }
   return cargando;
 }
+/** Mientras no hay modelo publicado se vuelve a mirar cada 10 min (así se empieza a usar apenas sale). */
+let sinModelo = false;
 
 let lluviaFoto: { en: number; mm: Promise<number> } | null = null;
 /** Lluvia de ahora en Bogotá (mm en la última hora), de Open-Meteo; 0 si no responde. */
