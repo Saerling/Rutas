@@ -67,6 +67,7 @@ sealed interface Capa {
     data object Tarjeta : Capa
     data object Novedades : Capa
     data object Vias : Capa
+    data object Modelo : Capa
     /** No es una página: pide ir a la pestaña Ir con el destino ya puesto. */
     data object IrA : Capa
 }

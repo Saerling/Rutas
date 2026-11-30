@@ -127,6 +127,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                     Capa.Tarjeta -> TarjetaScreen(volver)
                     Capa.Novedades -> NovedadesScreen(abrir, volver)
                     Capa.Vias -> ViasScreen(abrir, volver)
+                    Capa.Modelo -> ModeloScreen(volver)
                     Capa.IrA -> Unit
                 }
             }

@@ -109,6 +109,7 @@ object Api {
     }
 
     suspend fun salud(): Health = get("/api/health", 30_000)
+    suspend fun modelo(): EstadoModelo = get("/api/model", 60_000)
     suspend fun cerca(lat: Double, lon: Double): Nearby = get("/api/nearby?lat=${r(lat)}&lon=${r(lon)}", 60_000)
     suspend fun buscar(texto: String): SearchResult = get("/api/search?q=${q(texto)}", 5 * 60_000)
     suspend fun paradero(id: String): StopDetail = get("/api/stops/${q(id)}", 8_000)

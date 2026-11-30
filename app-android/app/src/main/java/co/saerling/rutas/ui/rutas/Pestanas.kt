@@ -1010,7 +1010,7 @@ fun AjustesScreen(abrir: (Capa) -> Unit) {
     fun plano(x: String) = java.text.Normalizer.normalize(x, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase()
     val buscado = plano(q.trim())
     fun ve(vararg palabras: String) = buscado.isEmpty() || palabras.any { plano(it).contains(buscado) }
-    val verTransporte = ve("Transporte", "Tarjeta TuLlave saldo movimientos NFC recarga", "Saber en qué bus vas detectar subir", "Estado de las vías tráfico", "Novedades del sistema desvíos cierres")
+    val verTransporte = ve("Transporte", "Tarjeta TuLlave saldo movimientos NFC recarga", "Saber en qué bus vas detectar subir", "Estado de las vías tráfico", "Novedades del sistema desvíos cierres", "Modelo de tiempos predicción minutos")
     val verApariencia = ve("Apariencia", "Personalización tema acento cristal esquinas animaciones", "Biblioteca de animaciones y funciones")
     val verOffline = ve("Mapa sin conexión descargar túneles datos")
     val verApp = ve("La app", "Buscar actualizaciones versión", "Código fuente GitHub")
@@ -1035,6 +1035,7 @@ fun AjustesScreen(abrir: (Capa) -> Unit) {
                 },
                 itemAjuste(Icons.Rounded.Traffic, "Estado de las vías", "Tráfico de Bogotá medido con los buses en vivo") { abrir(Capa.Vias) },
                 itemAjuste(Icons.Rounded.Campaign, "Novedades del sistema", "Desvíos, cierres y cambios de TransMilenio") { abrir(Capa.Novedades) },
+                itemAjuste(Icons.Rounded.Insights, "Modelo de tiempos", "Cómo va el modelo que corrige los minutos y si ya se está usando") { abrir(Capa.Modelo) },
             ))
         }
         if (verApariencia) item("p") { Seccion("Apariencia") }

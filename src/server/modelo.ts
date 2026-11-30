@@ -134,3 +134,71 @@ export function ritmo(m: Modelo, ctx: Contexto, rd: Red, p: Patron, k: number): 
   const kmh = (metros(a[2], a[3], b[2], b[3]) / s) * 3.6;
   return Number.isFinite(kmh) ? Math.round(Math.min(60, kmh) * 10) / 10 : null;
 }
+
+// ───────────────────────── Estado (pantalla «Modelo de tiempos» de la app) ─────────────────────────
+
+const GH = "https://api.github.com/repos/Saerling/Rutas/releases/tags/";
+interface Activo { name: string; size: number; updated_at: string }
+let ghFoto: { en: number; dato: Promise<{ historial: Activo[] | null; modelo: string | null }> } | null = null;
+
+function versiones() {
+  if (!ghFoto || Date.now() - ghFoto.en > 10 * 60_000) {
+    const pedir = (tag: string) =>
+      fetch(GH + tag, { signal: AbortSignal.timeout(8_000), headers: { Accept: "application/vnd.github+json", "User-Agent": "Rutas", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } })
+        .then((r) => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ assets?: Activo[]; updated_at?: string; published_at?: string } | null>;
+    ghFoto = {
+      en: Date.now(),
+      dato: Promise.all([pedir("historial"), pedir("modelo")]).then(([h, m]) => ({
+        historial: h?.assets?.filter((a) => a.name.startsWith("pasos-")) ?? null,
+        modelo: m?.assets?.find((a) => a.name === "modelo.json.gz")?.updated_at ?? null,
+      })),
+    };
+  }
+  return ghFoto.dato;
+}
+
+/** El próximo entrenamiento: cada hora a los :10, de 5:10 a. m. a 11:10 p. m. (Bogotá). */
+function proximo(ms = Date.now()): string {
+  for (let h = 0; h < 30; h++) {
+    const t = new Date(Math.floor(ms / 3600_000) * 3600_000 + h * 3600_000 + 10 * 60_000);
+    const local = (t.getUTCHours() + 19) % 24;
+    if (t.getTime() > ms && local >= 5 && local <= 23) return t.toISOString();
+  }
+  return new Date(ms + 3600_000).toISOString();
+}
+
+export interface EstadoModelo {
+  /** activo: el servidor ya lo usa · esperando: hay historial pero aún no un modelo publicado · juntando: casi sin datos. */
+  estado: "activo" | "esperando" | "juntando";
+  enUso: boolean;
+  modelo: {
+    version: string; publicado: string | null; tramos: number; dias: number; mejoraPct: number;
+    errorHorarioS: number; errorModeloS: number; arboles: number; tramosConocidos: number;
+  } | null;
+  historial: { archivos: number; mb: number; dias: number; ultimo: string | null } | null;
+  ahora: { lluviaMm: number; festivo: boolean; hora: string };
+  proximo: string;
+}
+
+export async function estadoModelo(): Promise<EstadoModelo> {
+  const [m, gh, lluvia] = await Promise.all([modelo(), versiones(), lluviaAhora()]);
+  const met = (m as unknown as { metricas?: Record<string, number> } | null)?.metricas;
+  const h = gh.historial;
+  const dias = h ? new Set(h.map((a) => a.name.slice(6, 14))).size : 0;
+  const { fecha, seg } = relojBogota();
+  const iso = `${fecha.slice(0, 4)}-${fecha.slice(4, 6)}-${fecha.slice(6, 8)}`;
+  return {
+    estado: m ? "activo" : h && h.length > 0 ? "esperando" : "juntando",
+    enUso: !!m,
+    modelo: m ? {
+      version: m.version, publicado: gh.modelo, tramos: met?.tramos ?? 0, dias: met?.dias ?? 0, mejoraPct: met?.mejora_pct ?? 0,
+      errorHorarioS: met?.mae_horario_s ?? 0, errorModeloS: met?.mae_modelo_s ?? 0, arboles: m.arboles.length, tramosConocidos: Object.keys(m.te.tramo).length,
+    } : null,
+    historial: h ? {
+      archivos: h.length, mb: Math.round(h.reduce((a, b) => a + b.size, 0) / 1e5) / 10, dias,
+      ultimo: h.map((a) => a.updated_at).sort().at(-1) ?? null,
+    } : null,
+    ahora: { lluviaMm: lluvia, festivo: !!m?.festSet.has(iso), hora: `${Math.floor(seg / 3600)}:${String(Math.floor((seg % 3600) / 60)).padStart(2, "0")}` },
+    proximo: proximo(),
+  };
+}

@@ -83,6 +83,18 @@ import kotlinx.serialization.Serializable
 @Serializable data class SearchResult(val stops: List<Stop> = emptyList(), val routes: List<RouteRef> = emptyList())
 @Serializable data class Health(val feed: Feed)
 
+/** Cómo va el modelo de tiempos (/api/model). */
+@Serializable data class EstadoModelo(
+    val estado: String = "juntando", val enUso: Boolean = false, val modelo: InfoModelo? = null,
+    val historial: InfoHistorial? = null, val ahora: AhoraModelo = AhoraModelo(), val proximo: String? = null,
+)
+@Serializable data class InfoModelo(
+    val version: String = "", val publicado: String? = null, val tramos: Int = 0, val dias: Int = 0, val mejoraPct: Double = 0.0,
+    val errorHorarioS: Double = 0.0, val errorModeloS: Double = 0.0, val arboles: Int = 0, val tramosConocidos: Int = 0,
+)
+@Serializable data class InfoHistorial(val archivos: Int = 0, val mb: Double = 0.0, val dias: Int = 0, val ultimo: String? = null)
+@Serializable data class AhoraModelo(val lluviaMm: Double = 0.0, val festivo: Boolean = false, val hora: String = "")
+
 // Planeador
 
 @Serializable data class Place(val id: String, val name: String, val area: String? = null, val kind: String = "place", val lat: Double, val lon: Double)
