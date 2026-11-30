@@ -115,7 +115,8 @@ object Api {
     suspend fun paradero(id: String): StopDetail = get("/api/stops/${q(id)}", 8_000)
     suspend fun ruta(id: String): RouteDetail = get("/api/routes/${q(id)}", 8_000)
     suspend fun novedades(): Novedades = get("/api/alerts", 60_000)
-    suspend fun vehiculos(lat: Double, lon: Double, radio: Int = 1500): Vehiculos = get("/api/vehicles?lat=${r(lat)}&lon=${r(lon)}&radius=$radio", 8_000)
+    suspend fun vehiculos(lat: Double, lon: Double, radio: Int = 1500, rutas: List<String> = emptyList()): Vehiculos =
+        get("/api/vehicles?lat=${r(lat)}&lon=${r(lon)}&radius=$radio" + if (rutas.isEmpty()) "" else "&routes=${q(rutas.joinToString(","))}", 8_000)
     suspend fun trafico(): Trafico = get("/api/traffic", 20_000)
     suspend fun noticias(): Noticias = get("/api/news", 5 * 60_000)
     suspend fun incidentes(): Incidentes = get("/api/incidents", 5 * 60_000)

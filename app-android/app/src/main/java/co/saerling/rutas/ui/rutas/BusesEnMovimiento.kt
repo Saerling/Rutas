@@ -55,8 +55,9 @@ class Linea(val puntos: List<LngLat>) {
     /** El lugar a [recorrido] metros por la línea y el rumbo ahí, en grados desde el norte. */
     fun puntoEn(recorrido: Double): Pair<LngLat, Double> {
         val d = min(largo, max(0.0, recorrido))
-        var i = 0
-        while (i + 2 < hasta.size && hasta[i + 1] < d) i++
+        // Búsqueda binaria (hasta va creciendo): con cientos de buses y líneas largas, la lineal se comía el cuadro.
+        val b0 = java.util.Arrays.binarySearch(hasta, d)
+        val i = (if (b0 >= 0) b0 else -b0 - 2).coerceIn(0, maxOf(0, hasta.size - 2))
         val a = puntos[i]; val b = puntos.getOrElse(i + 1) { a }
         val tramo = hasta.getOrElse(i + 1) { hasta[i] } - hasta[i]
         val t = if (tramo > 0) (d - hasta[i]) / tramo else 0.0
@@ -73,7 +74,7 @@ class Linea(val puntos: List<LngLat>) {
 }
 
 /** Un bus en el mapa en este instante. */
-class BusDibujado(val id: String, val en: LngLat, val rumbo: Double, val codigo: String?, val sistema: String?)
+class BusDibujado(val id: String, val en: LngLat, val rumbo: Double, val codigo: String?, val sistema: String?, val viejo: Boolean = false)
 
 /**
  * El movimiento de los buses entre reportes. [reportar] se llama con cada lista nueva del servidor y
@@ -97,10 +98,15 @@ class BusesEnMovimiento {
         if (nuevas.map { it.puntos.size } == lineas.map { it.puntos.size } && nuevas.zip(lineas).all { (a, b) -> a.largo == b.largo }) return
         lineas = nuevas
         pistas.clear(); avances.clear()
+        // Se vuelven a ubicar enseguida con los últimos reportes (antes desaparecían hasta el siguiente, ~15 s).
+        if (ultimos.isNotEmpty()) reportar(ultimos, ultimoEnCamino)
     }
+    private var ultimos: List<Bus> = emptyList()
+    private var ultimoEnCamino: String? = null
 
     /** Un reporte nuevo: [enCamino] es el bus que vas a tomar, que se mueve aunque solo haya un reporte. */
     fun reportar(buses: List<Bus>, enCamino: String?) {
+        ultimos = buses; ultimoEnCamino = enCamino
         val ahora = System.currentTimeMillis()
         val vistos = buses.map { it.id }.toSet()
         for (b in buses) pistas[b.id] = seguir(pistas[b.id], b, b.id == enCamino, ahora)
@@ -126,7 +132,7 @@ class BusesEnMovimiento {
             val antes = rumbos[id]
             val final = if (quieto || antes == null) rumbo else girar(antes, rumbo, segundos)
             rumbos[id] = final
-            BusDibujado(id, en, final, p.codigo, p.sistema)
+            BusDibujado(id, en, final, p.codigo, p.sistema, viejo = ahora - p.fixAt > VIEJO_MS * 0.75)
         }
     }
 
@@ -155,7 +161,7 @@ class BusesEnMovimiento {
             val esperada = (b.kmh?.takeIf { it > 1.0 } ?: b.expectedKmh?.takeIf { it > 0.5 })?.let { min(TOPE, it / 3.6) }
             val ritmo = esperada ?: if (enCamino) CRUCERO else 0.0
             val alReves = rumboLinea != null && b.bearing != null && abs(((b.bearing - rumboLinea + 540) % 360) - 180) > 100
-            val (este, norte) = if (sobre == null && esperada != null && b.bearing != null) esperada * kotlin.math.sin(rad(b.bearing)) to esperada * cos(rad(b.bearing)) else 0.0 to 0.0
+            val (este, norte) = if (sobre == null && ritmo > 0 && b.bearing != null) ritmo * kotlin.math.sin(rad(b.bearing)) to ritmo * cos(rad(b.bearing)) else 0.0 to 0.0
             return Pista(fixAt, fix, linea, recorrido, if (sobre != null) (if (alReves) -ritmo else ritmo) else 0.0, false, este, norte, rumbo, null, ahora, b.code, b.system)
         }
         if (fixAt <= vieja.fixAt) return vieja
@@ -174,6 +180,11 @@ class BusesEnMovimiento {
             val paso = hypot(e, n)
             if (paso <= TOPE) { este = e; norte = n } else { este = vieja.este * 0.5; norte = vieja.norte * 0.5 }
             if (paso > 0.5) rumbo = Linea.rumbo(vieja.fix, fix) else if (b.bearing != null) rumbo = b.bearing
+            // Acaba de entrar a la línea (o cambió de línea): su velocidad por ella es la que traía, proyectada.
+            if (sobre != null) {
+                val rl = rad(lineas[linea].puntoEn(recorrido!!).second)
+                velocidad = este * kotlin.math.sin(rl) + norte * cos(rl)
+            }
         }
         return Pista(fixAt, fix, linea, recorrido, velocidad, true, este, norte, rumbo, dibujado, ahora, b.code ?: vieja.codigo, b.system ?: vieja.sistema)
     }

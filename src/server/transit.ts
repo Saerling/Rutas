@@ -333,7 +333,20 @@ function celdas(rd: Red, buses: LiveBus[], conNombre: (c: { lat: number; lon: nu
 }
 
 /** Todos los buses en vía en un radio, con su velocidad y cómo va el tráfico ahí. */
-export async function vehicles(lat: number, lon: number, radio: number): Promise<Vehicles> {
+/** Las fichas de un código: «A215 · D215» → A215, D215; «HK635» → HK635, H635, K635 (igual que MisRutas.fichas en la app). */
+function fichas(codigo: string): string[] {
+  const out: string[] = [];
+  for (const parte of codigo.toUpperCase().replace(/\s/g, "").split(/·|\//)) {
+    if (!parte) continue;
+    out.push(parte);
+    const m = /^([A-Z])([A-Z])(\d{2,4}[A-Z]?)$/.exec(parte);
+    if (m) out.push(m[1] + m[3], m[2] + m[3]);
+  }
+  return out;
+}
+
+export async function vehicles(lat: number, lon: number, radio: number, rutas: string[] | null = null): Promise<Vehicles> {
+  const quiero = rutas ? new Set(rutas.flatMap(fichas)) : null;
   const [rd, pos, mc] = await Promise.all([red(), posiciones(), contexto().catch(() => null)]);
   const ahora = Date.now() / 1000;
   const cerca: [number, LiveBus][] = [];
@@ -341,6 +354,12 @@ export async function vehicles(lat: number, lon: number, radio: number): Promise
     if (ahora - v.ts > VIEJO_S) continue;
     const d = metros(lat, lon, v.lat, v.lon);
     if (d > radio) continue;
+    if (quiero) {
+      const ri = rd.rutaIdx.get(v.rutaId);
+      if (ri === undefined) continue;
+      const r = ref(rd, ri);
+      if (![r.code, ...(r.aliases ?? [])].flatMap(fichas).some((f) => quiero.has(f))) continue;
+    }
     const b = vivoDe(rd, v, mc);
     if (b) cerca.push([d, b]);
   }

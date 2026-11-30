@@ -63,7 +63,7 @@ fun colorSistema(s: String?): Color = when (s) {
     else -> Color(0xFF8E8E93)
 }
 
-data class PuntoMapa(val id: String, val lat: Double, val lon: Double, val fuerte: Boolean = false, val estacion: Boolean = fuerte, val apagado: Boolean = false)
+data class PuntoMapa(val id: String, val lat: Double, val lon: Double, val fuerte: Boolean = false, val estacion: Boolean = fuerte, val apagado: Boolean = false, val nombre: String? = null)
 data class TramoMapa(val puntos: List<List<Double>>, val color: Color, val discontinuo: Boolean = false)
 
 /** En las capturas de prueba (Robolectric) no hay motor de mapas: se pinta un mapa de mentira. */
@@ -107,6 +107,8 @@ fun Mapa(
     flujo: Boolean = false,
     /** Incidentes viales (TomTom): trancones, accidentes, cierres y obras, con su trazo. */
     incidentes: List<co.saerling.rutas.data.Incidente> = emptyList(),
+    /** Líneas por donde se mueven los buses ([lon, lat]); si no se dan, las de [tramos]. Deben cambiar poco. */
+    lineasBuses: List<List<List<Double>>>? = null,
 ) {
     if (ModoPrueba.activo) { MapaFalso(modifier, puntos, tramos, buses); return }
     val ctx = LocalContext.current
@@ -181,6 +183,8 @@ fun Mapa(
     LaunchedEffect(mapa, url) {
         val m = mapa ?: return@LaunchedEffect
         val oscuroMapa = TemaActual.oscuro
+        // Mientras carga el estilo nuevo nadie toca el viejo (MapLibre lanza error si se usa uno reemplazado).
+        estilo = null
         m.setStyle(Style.Builder().fromUri(url)) { s ->
             s.addSource(GeoJsonSource("tramos"))
             s.addSource(GeoJsonSource("puntos"))
@@ -237,6 +241,14 @@ fun Mapa(
                 // Las paradas por las que ya pasaste (en la guía) se apagan.
                 iconOpacity(Expression.switchCase(Expression.eq(Expression.get("apagado"), true), Expression.literal(0.32f), Expression.literal(1f))),
             ))
+            // Nombres de las estaciones (y de las paradas donde subes o bajas), como en Paradero y Transit.
+            s.addLayer(SymbolLayer("puntos-nombre", "puntos").withProperties(
+                textField(Expression.get("nombre")), textFont(arrayOf("Open Sans Bold")), textSize(11f),
+                textOffset(arrayOf(0f, 0.9f)), textAnchor("top"), textOptional(true), textMaxWidth(9f),
+                textColor(texto.toArgb()), textHaloColor(if (oscuro) 0xFF09090B.toInt() else 0xFFFDFCFC.toInt()), textHaloWidth(1.4f),
+                textOpacity(Expression.switchCase(Expression.eq(Expression.get("apagado"), true), Expression.literal(0.45f), Expression.literal(1f))),
+            ).withFilter(Expression.all(Expression.neq(Expression.get("nombre"), ""),
+                Expression.any(Expression.eq(Expression.get("orden"), 2), Expression.all(Expression.eq(Expression.get("orden"), 1), Expression.gte(Expression.zoom(), 12.5)), Expression.gte(Expression.zoom(), 15.5)))))
             // Tramo recorrido por cada bus en tráfico mixto, del color de su velocidad (debajo de los buses).
             s.addLayer(LineLayer("trafico", "trafico").withProperties(
                 lineColor(Expression.get("color")), lineWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(12, 3f), Expression.stop(17, 8f))),
@@ -259,6 +271,8 @@ fun Mapa(
                     Expression.stop(14, Expression.switchCase(foco, Expression.literal(1.35f), Expression.literal(1.05f))),
                     Expression.stop(17, Expression.switchCase(foco, Expression.literal(2.1f), Expression.literal(1.6f))))),
                 iconAllowOverlap(true), iconIgnorePlacement(true), symbolSortKey(Expression.get("foco")),
+                // Un bus que no reporta hace rato se ve atenuado: no se muestra una posición vieja como si fuera de ahora.
+                iconOpacity(Expression.switchCase(Expression.eq(Expression.get("viejo"), 1), Expression.literal(0.45f), Expression.literal(1f))),
             ))
             s.addLayer(SymbolLayer("buses-codigo", "buses").withProperties(
                 iconImage(Expression.get("etiqueta")), iconAnchor("top"), iconOffset(arrayOf(0f, 15f)),
@@ -294,25 +308,37 @@ fun Mapa(
                 addStringProperty("anclaLejos", if (p.fuerte) "bottom" else "center")
                 addNumberProperty("orden", if (p.fuerte) 2 else if (p.estacion) 1 else 0)
                 addBooleanProperty("apagado", p.apagado)
+                addStringProperty("nombre", p.nombre.orEmpty())
             }
         }))
     }
     // Movimiento de Paradero: cada bus va por la línea de la ruta a la velocidad de sus reportes y se acomoda a cada
     // reporte nuevo en vez de saltar; fuera de la línea sigue con la velocidad que traía. Ver BusesEnMovimiento.
     val movimiento = remember { BusesEnMovimiento() }
-    LaunchedEffect(tramos) {
-        movimiento.lineas(tramos.filter { !it.discontinuo && it.puntos.size > 1 }.map { t -> Linea(t.puntos.map { doubleArrayOf(it[0], it[1]) }) })
+    val fuenteLineas = lineasBuses ?: tramos.filter { !it.discontinuo && it.puntos.size > 1 }.map { it.puntos }
+    LaunchedEffect(fuenteLineas) {
+        movimiento.lineas(fuenteLineas.filter { it.size > 1 }.map { p -> Linea(p.filter { it.size >= 2 }.map { doubleArrayOf(it[0], it[1]) }) })
     }
     LaunchedEffect(buses, resaltado) { movimiento.reportar(buses, resaltado) }
     LaunchedEffect(estilo, resaltado) {
         val s = estilo ?: return@LaunchedEffect
         val fuente = s.getSourceAs<GeoJsonSource>("buses") ?: return@LaunchedEffect
         var deLado = false
+        var ultimoCuadro = 0L
+        var vistos = 0
+        var vacio = false
         while (true) {
             val quieto = co.saerling.rutas.ui.Mov.reducido
-            // Al ritmo de la pantalla (no un temporizador suelto): cada cuadro cae justo antes de dibujar.
-            androidx.compose.runtime.withFrameNanos { }
+            // Al ritmo de la pantalla: se espera el próximo cuadro y se salta hasta que pase el intervalo (30 por segundo,
+            // menos con muchos buses). Antes el delay se sumaba al cuadro y quedaban unos 20 por segundo.
+            val intervalo = when { quieto -> BusesEnMovimiento.QUIETO_MS; vistos > BusesEnMovimiento.MUCHOS -> BusesEnMovimiento.CUADRO_LLENO_MS; else -> BusesEnMovimiento.CUADRO_MS }
+            var t = androidx.compose.runtime.withFrameNanos { it / 1_000_000 }
+            while (t - ultimoCuadro < intervalo) t = androidx.compose.runtime.withFrameNanos { it / 1_000_000 }
+            ultimoCuadro = t
             val cuadro = movimiento.cuadro(quieto)
+            vistos = cuadro.size
+            if (cuadro.isEmpty() && vacio) { kotlinx.coroutines.delay(300); continue }
+            vacio = cuadro.isEmpty()
             // Con el mapa inclinado, cada bus usa el dibujo de lado que toca según hacia dónde va y cómo miras el mapa.
             val camara = mapa?.cameraPosition
             val inclinado = (camara?.tilt ?: 0.0) > INCLINADO
@@ -329,9 +355,9 @@ fun Mapa(
                     addStringProperty("etiqueta", "etq|${b.sistema.orEmpty()}|${b.codigo.orEmpty()}")
                     addNumberProperty("rumbo", if (inclinado) 0.0 else b.rumbo)
                     addNumberProperty("foco", if (b.id == resaltado) 1 else 0)
+                    addNumberProperty("viejo", if (b.viejo) 1 else 0)
                 }
             }))
-            kotlinx.coroutines.delay(when { quieto -> BusesEnMovimiento.QUIETO_MS; cuadro.size > BusesEnMovimiento.MUCHOS -> BusesEnMovimiento.CUADRO_LLENO_MS; else -> BusesEnMovimiento.CUADRO_MS })
         }
     }
     LaunchedEffect(estilo, buses, trafico) {

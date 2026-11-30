@@ -202,6 +202,10 @@ class GuiaServicio : Service() {
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACCION_TERMINAR) { GuiaViaje.terminar(this); stopSelf(); return START_NOT_STICKY }
+        // Revivido por el sistema sin viaje, o sin permiso de ubicación (Android 14 lanza error al pedir primer plano): se apaga.
+        if (GuiaViaje.viaje == null || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            stopSelf(); return START_NOT_STICKY
+        }
         crearCanales(this)
         val tipo = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
         ServiceCompat.startForeground(this, NOTI, notificacion("Viaje en curso", "Buscando tu ubicación…", false, viaje = GuiaViaje.viaje, guia = Guia.Esperando), tipo)
@@ -383,7 +387,7 @@ class GuiaServicio : Service() {
         fun colorRuta(s: String?): Int = when (s) {
             "troncal", "dual" -> 0xFFD7262C.toInt(); "zonal_urbano" -> 0xFF2F6FC6.toInt(); "alimentador" -> 0xFF3FA34D.toInt()
             "zonal_complementario" -> 0xFFF08A24.toInt(); "zonal_especial" -> 0xFF8B5CB8.toInt(); "transmicable" -> 0xFF0FA3A8.toInt()
-            else -> 0xFFD7262C.toInt()
+            else -> 0xFF8E8E93.toInt()
         }
         fun crearCanales(c: Context) {
             if (Build.VERSION.SDK_INT < 26) return
