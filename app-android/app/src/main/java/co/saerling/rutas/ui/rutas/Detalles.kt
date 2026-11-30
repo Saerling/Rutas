@@ -470,16 +470,19 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit) {
             resumen = "${duracion(it.minutes)} · ${hora(it.start)} – ${hora(it.end)}",
             mapa = { abajo, pedido ->
                 val yo = Ubicacion.actual
+                Box(Modifier.fillMaxSize()) {
                 Mapa(
                     Modifier.fillMaxSize(), buses = busesViaje, lineasBuses = lineasViaje, alTocarBus = { b -> tocadoViaje = if (tocadoViaje == b) null else b; Tacto.tic() }, resaltado = tocadoViaje,
                     centro = it.legs.first().from.let { s -> s.lat to s.lon }, zoom = 13.0,
-                    puntos = it.legs.filter { l -> l.mode == "transit" }.flatMapIndexed { k, l -> val e = l.system == "troncal" || l.system == "dual"; listOf(PuntoMapa("a$k", l.from.lat, l.from.lon, true, e, nombre = l.from.name), PuntoMapa("b$k", l.to.lat, l.to.lon, true, e, nombre = l.to.name)) } +
-                        // Mientras vas en un bus, sus paradas intermedias (las que cuenta la guía) también se ven en el mapa.
-                        (if (guiando && (guia is Guia.EnBus || guia is Guia.EnParada)) paradasIntermedias(it, guia) else todasLasParadas(it)),
+                    puntos = puntosViaje(it, guiando, guia),
                     tramos = if (guiando) tramosGuiados(it, guia, yo) else it.legs.map { l -> TramoMapa(l.path, if (l.mode == "transit") colorSistema(l.system) else LectorColors.Muted, discontinuo = l.mode != "transit") },
                     yo = yo, encuadrar = it.legs.flatMap { l -> listOf(l.from.lat to l.from.lon, l.to.lat to l.to.lon) },
                     abajo = abajo, pedido = pedido, centrarEn = yo,
                 )
+                // Al tocar un bus: qué bus es, a dónde va, cuánto le falta a tu parada y qué tan reciente es el dato.
+                val tocado = busesViaje.firstOrNull { b -> b.id == tocadoViaje }
+                if (tocado != null && !guiando) TarjetaBusViaje(tocado, it, porTramo, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp)) { tocadoViaje = null }
+                }
             },
             // Mientras viajas, la guía queda fija arriba, como en Moovit.
             fijo = if (guiando) { { TarjetaGuia(it, guia) { Tacto.alternar(false); GuiaViaje.terminar(ctx) } } } else null,
@@ -491,7 +494,11 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit) {
                             PuntoVivo(7.dp); Spacer(Modifier.width(6.dp))
                             Text("${busesTramo.size} bus${if (busesTramo.size > 1) "es" else ""} ${codigoVisible(tramoBus.code, tramoBus.headsign)} en vía cerca · míralos en el mapa", style = LectorType.Label, color = LectorColors.Text)
                         }
-                        ProximoBus(it, guia)
+                        if (busesTramo.isEmpty() && tramoBus != null && porTramo.isNotEmpty()) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Schedule, null, tint = LectorColors.Muted, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp))
+                            Text("No vemos el ${codigoVisible(tramoBus.code, tramoBus.headsign)} en vivo cerca · sale ${hora(tramoBus.start)} según horario", style = LectorType.Label, color = LectorColors.Muted)
+                        }
+                        ProximoBus(it, guia, porTramo)
                         Spacer(Modifier.height(16.dp))
                         if (!guiando) BotonExpresivo("Empezar viaje", Icons.Rounded.Navigation, { empezar() }, Modifier.fillMaxWidth(), estilo = EstiloBoton.RELLENO, alto = 54.dp)
                         else BotonExpresivo("Terminar viaje", Icons.Rounded.Stop, { GuiaViaje.terminar(ctx) }, Modifier.fillMaxWidth(), estilo = EstiloBoton.TONAL, alto = 54.dp)
@@ -515,7 +522,9 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit) {
                 item("pasos") { Seccion("Paso a paso") }
                 items(it.legs.size, key = { i -> "paso$i" }) { i ->
                     val actual = guiando && guia.tramoActual == i
-                    PasoViaje(it.legs[i], if (actual) guia else null, hecho = guiando && ((guia.tramoActual ?: -1) > i || guia is Guia.Llegaste), Modifier.revelar("paso" + it.id + i, i * 40))
+                    // A pie entre dos buses = transbordo: se muestra como tal (Transit, Citymapper).
+                    val transbordo = it.legs[i].mode != "transit" && it.legs.getOrNull(i - 1)?.mode == "transit" && it.legs.getOrNull(i + 1)?.mode == "transit"
+                    PasoViaje(it.legs[i], if (actual) guia else null, hecho = guiando && ((guia.tramoActual ?: -1) > i || guia is Guia.Llegaste), Modifier.revelar("paso" + it.id + i, i * 40), transbordo)
                 }
                 item("fin") {
                     Row(Modifier.padding(horizontal = Margen, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -614,10 +623,27 @@ private fun tramosGuiados(it: Itinerary, guia: Guia, yo: Pair<Double, Double>?):
     }
 }
 
+/**
+ * Los puntos del mapa del viaje: dónde subes y te bajas de cada bus (placa con nombre; un transbordo en la misma
+ * estación cuenta una sola vez), las paradas intermedias como círculos del color de su tramo y tu destino con bandera.
+ */
+private fun puntosViaje(it: Itinerary, guiando: Boolean, guia: Guia): List<PuntoMapa> {
+    val fuertes = mutableListOf<PuntoMapa>()
+    it.legs.filter { l -> l.mode == "transit" }.forEachIndexed { k, l ->
+        val e = l.system == "troncal" || l.system == "dual"
+        for (p in listOf(PuntoMapa("a$k", l.from.lat, l.from.lon, true, e, nombre = l.from.name), PuntoMapa("b$k", l.to.lat, l.to.lon, true, e, nombre = l.to.name)))
+            if (fuertes.none { q -> metrosEntre(q.lat to q.lon, p.lat to p.lon) < 40 }) fuertes += p
+    }
+    val fin = it.legs.last().to
+    val destino = PuntoMapa("destino", fin.lat, fin.lon, true, false, nombre = fin.name, destino = true)
+    val intermedias = if (guiando && (guia is Guia.EnBus || guia is Guia.EnParada)) paradasIntermedias(it, guia) else todasLasParadas(it)
+    return intermedias + fuertes.filter { p -> metrosEntre(p.lat to p.lon, fin.lat to fin.lon) > 40 } + destino
+}
+
 /** Antes de empezar: todas las estaciones y paraderos intermedios de cada tramo en bus (las troncales, en su estilo). */
 private fun todasLasParadas(it: Itinerary): List<PuntoMapa> = it.legs.withIndex().filter { (_, l) -> l.mode == "transit" }.flatMap { (t, l) ->
     val e = l.system == "troncal" || l.system == "dual"
-    l.stops.mapIndexed { k, s -> PuntoMapa("m$t-$k", s.lat, s.lon, estacion = e, nombre = s.name) }
+    l.stops.mapIndexed { k, s -> PuntoMapa("m$t-$k", s.lat, s.lon, estacion = e, nombre = if (e) s.name else null, color = colorSistema(l.system)) }
 }
 
 /** Las paradas entre la de subida y la de bajada del bus en el que vas (o que esperas). */
@@ -627,7 +653,7 @@ private fun paradasIntermedias(it: Itinerary, guia: Guia): List<PuntoMapa> {
     val e = l.system == "troncal" || l.system == "dual"
     // Las que ya pasaste quedan apagadas (l.stops empieza en la parada 1 de Leg.paradas()).
     val pasadas = (guia as? Guia.EnBus)?.ultima ?: 0
-    return l.stops.mapIndexed { k, s -> PuntoMapa("m$t-$k", s.lat, s.lon, estacion = e, apagado = k + 1 <= pasadas, nombre = s.name) }
+    return l.stops.mapIndexed { k, s -> PuntoMapa("m$t-$k", s.lat, s.lon, estacion = e, apagado = k + 1 <= pasadas, nombre = s.name, color = colorSistema(l.system)) }
 }
 
 /**
@@ -765,19 +791,31 @@ private fun anguloGiro(t: String) = when (t) {
 }
 
 @Composable
-private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier) {
+private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, transbordo: Boolean = false) {
     val actual = guia != null
     val color = if (l.mode == "transit") colorSistema(l.system) else LectorColors.Muted
     var abierto by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth().padding(horizontal = Margen, vertical = 8.dp).height(IntrinsicSize.Min).alpha(if (hecho) 0.45f else 1f)) {
+        // Columna de la línea de tiempo: la hora del paso, su ícono y la línea (continua y gruesa en bus, punteada a pie).
         Column(Modifier.width(64.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(hora(l.start), style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = if (actual) LectorColors.Text else LectorColors.Muted, maxLines = 1)
+            Spacer(Modifier.height(4.dp))
             if (hecho) Icon(Icons.Rounded.CheckCircle, "Hecho", tint = color, modifier = Modifier.size(22.dp))
-            else if (l.mode == "transit") Insignia(codigoVisible(l.code, l.headsign), l.system) else Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, tint = LectorColors.Muted)
+            else if (l.mode == "transit") Insignia(codigoVisible(l.code, l.headsign), l.system)
+            else if (transbordo) Icon(Icons.Rounded.SwapHoriz, "Transbordo", tint = LectorColors.Text)
+            else Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, "A pie", tint = LectorColors.Muted)
             Spacer(Modifier.height(6.dp))
-            Box(Modifier.width(if (l.mode == "transit") 4.dp else 3.dp).weight(1f).clip(SuaveShape(2.dp)).background(color.copy(alpha = if (l.mode == "transit") 1f else 0.35f)))
+            if (l.mode == "transit") Box(Modifier.width(6.dp).weight(1f).clip(SuaveShape(3.dp)).background(color))
+            else androidx.compose.foundation.Canvas(Modifier.width(6.dp).weight(1f)) {
+                var y = 2.dp.toPx()
+                while (y < size.height) { drawCircle(color.copy(alpha = 0.6f), 2.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width / 2, y)); y += 8.dp.toPx() }
+            }
         }
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f).clip(SuaveShape(18.dp)).background(if (actual) LectorColors.CardHigh else Color.Transparent).padding(if (actual) 10.dp else 0.dp).animateContentSize()) {
+        Column(Modifier.weight(1f).clip(SuaveShape(18.dp))
+            .background(if (actual) LectorColors.CardHigh else if (transbordo) LectorColors.PillFill.copy(alpha = 0.6f) else Color.Transparent)
+            .then(if (actual) Modifier.border(1.5.dp, color.copy(alpha = 0.7f), SuaveShape(18.dp)) else Modifier)
+            .padding(if (actual || transbordo) 10.dp else 0.dp).animateContentSize()) {
             if (actual) Text("AHORA", style = LectorType.Label.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 2.dp))
             if (l.mode == "transit") {
                 val destino = destinoVisible(l)
@@ -795,10 +833,22 @@ private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier) {
                         Icon(if (abierto) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (abierto) "Ocultar paradas" else "Ver paradas", tint = LectorColors.Muted, modifier = Modifier.size(18.dp))
                     }
                     AnimatedVisibility(abierto) {
-                        Column(Modifier.padding(top = 4.dp)) { l.stops.forEach { p -> Text("· ${p.name}", style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.padding(vertical = 2.dp)) } }
+                        Column(Modifier.padding(top = 4.dp)) {
+                            l.stops.forEach { p ->
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                                    Box(Modifier.size(8.dp).clip(SuaveShape(4.dp)).border(2.dp, color, SuaveShape(4.dp)))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(p.name, style = LectorType.Label, color = LectorColors.Muted, maxLines = 2)
+                                    p.at?.let { Spacer(Modifier.weight(1f)); Text(hora(it), style = LectorType.Label, color = LectorColors.Muted) }
+                                }
+                            }
+                        }
                     }
                     Text("Bájate en ${l.to.name}", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, modifier = Modifier.padding(top = 6.dp))
                 }
+            } else if (transbordo) {
+                Text("Transbordo en ${l.from.name}", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text)
+                Text("Camina ${duracion(l.minutes)} (${(l.metres ?: 0.0).toInt()} m) hasta ${l.to.name}", style = LectorType.Label, color = LectorColors.Muted)
             } else {
                 Text("Camina hasta ${l.to.name}", style = LectorType.Section, color = LectorColors.Text)
                 Text("${duracion(l.minutes)} · ${(l.metres ?: 0.0).toInt()} m", style = LectorType.Label, color = LectorColors.Muted)
@@ -1020,12 +1070,14 @@ private fun BarrasPorHora(horas: List<String>) {
 
 /** El bus que te toca tomar: cuál, de qué paradero sale y en cuántos minutos, en vivo o según horario. */
 @Composable
-private fun ProximoBus(it: Itinerary, guia: Guia) {
+private fun ProximoBus(it: Itinerary, guia: Guia, porTramo: Map<Int, List<Bus>> = emptyMap()) {
     val actual = guia.tramoActual ?: -1
     val enBus = guia is Guia.EnBus
-    val l = it.legs.withIndex().firstOrNull { (i, x) -> x.mode == "transit" && i >= actual && !(enBus && i == actual) }?.value ?: return
+    val (indice, l) = it.legs.withIndex().firstOrNull { (i, x) -> x.mode == "transit" && i >= actual && !(enBus && i == actual) } ?: return
     if (guia is Guia.Llegaste) return
-    val faltan = minutosHasta(l.start)
+    // El bus real que viene a tu parada (por su camino, a su velocidad): manda sobre el horario del plan.
+    val vivo = remember(porTramo, indice) { busQueViene(l, porTramo[indice].orEmpty()) }
+    val faltan = vivo?.first ?: minutosHasta(l.start)
     val codigo = codigoVisible(l.code, l.headsign)
     val cuando = if (faltan < -1) "ya salió (mira la siguiente opción)" else if (faltan <= 0) "sale ya" else if (faltan < 60) "sale en $faltan min" else "sale a las ${hora(l.start)}"
     Row(
@@ -1039,15 +1091,58 @@ private fun ProximoBus(it: Itinerary, guia: Guia) {
             Text("TU PRÓXIMO BUS", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Muted)
             Text("Sale de ${l.from.name}", style = LectorType.Section, color = LectorColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (l.live) { PuntoVivo(6.dp); Spacer(Modifier.width(5.dp)) }
-                Text("${if (l.live) "En vivo" else "Según horario"} · ${hora(l.start)}", style = LectorType.Label, color = LectorColors.Muted)
+                if (l.live || vivo != null) { PuntoVivo(6.dp); Spacer(Modifier.width(5.dp)) }
+                Text(if (vivo != null) "En vivo · el bus va a ${if (vivo.second >= 1000) "%.1f km".format(vivo.second / 1000.0) else "${vivo.second} m"}"
+                    else "${if (l.live) "En vivo" else "Según horario"} · ${hora(l.start)}", style = LectorType.Label, color = LectorColors.Muted)
             }
         }
         if (faltan < -1) Text("Ya salió", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Muted)
-        else if (faltan < 60) TarjetaLlegada(faltan.coerceAtLeast(0), l.live, colorSistema(l.system), grande = true)
+        else if (faltan < 60) TarjetaLlegada(faltan.coerceAtLeast(0), l.live || vivo != null, colorSistema(l.system), grande = true)
         else Text(hora(l.start), style = LectorType.Hero.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text)
     }
 }
+
+@Composable
+private fun TarjetaBusViaje(b: Bus, it: Itinerary, porTramo: Map<Int, List<Bus>>, modifier: Modifier, cerrar: () -> Unit) {
+    val i = porTramo.entries.firstOrNull { (_, l) -> l.any { x -> x.id == b.id } }?.key
+    val l = i?.let { k -> it.legs.getOrNull(k) }
+    val llega = l?.let { leg -> busQueViene(leg, listOf(b)) }
+    val edad = b.reportedAt?.let { r -> runCatching { java.time.Duration.between(java.time.Instant.parse(r), java.time.Instant.now()).seconds }.getOrNull() }
+    val forma = SuaveShape(22.dp)
+    Row(
+        modifier.padding(horizontal = 16.dp).widthIn(max = 520.dp).fillMaxWidth().clip(forma).background(LectorColors.Glass)
+            .border(1.dp, colorSistema(b.system).copy(alpha = 0.6f), forma).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Insignia(b.code ?: "?", b.system, grande = true)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(b.toward?.let { t -> "Hacia $t" } ?: "En vía", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(
+                llega?.let { (m, d) -> "llega a ${l!!.from.name} en ${if (m < 1) "menos de 1 min" else "$m min"} (${if (d >= 1000) "%.1f km".format(d / 1000.0) else "$d m"})" },
+                b.kmh?.takeIf { k -> k > 1 }?.let { k -> "${k.toInt()} km/h" },
+                b.plate,
+                edad?.let { e -> "visto hace ${if (e < 60) "$e s" else "${e / 60} min"}" },
+            ).joinToString(" · "), style = LectorType.Label, color = LectorColors.Muted, maxLines = 3)
+        }
+        Box(Modifier.size(34.dp).clip(SuaveShape(12.dp)).pressable { Tacto.tic(); cerrar() }, Alignment.Center) {
+            Icon(Icons.Rounded.Close, "Cerrar", tint = LectorColors.Muted)
+        }
+    }
+}
+
+/** El bus en vivo más próximo que viene a la parada de subida de [l]: (minutos, metros) por su camino; null si ninguno. */
+private fun busQueViene(l: Leg, buses: List<Bus>): Pair<Int, Int>? = buses.mapNotNull { b ->
+    val c = b.camino?.filter { p -> p.size >= 2 }?.takeIf { c -> c.size >= 2 } ?: return@mapNotNull null
+    val linea = Linea(c.map { p -> doubleArrayOf(p[0], p[1]) })
+    val (rp, dp) = linea.proyectar(doubleArrayOf(l.from.lon, l.from.lat)) ?: return@mapNotNull null
+    val (rb, _) = linea.proyectar(doubleArrayOf(b.lon, b.lat)) ?: return@mapNotNull null
+    if (dp > 80 || rp <= rb + 20) return@mapNotNull null
+    val m = rp - rb
+    val v = (b.kmh?.takeIf { k -> k > 3 } ?: b.expectedKmh ?: 18.0).coerceIn(6.0, 50.0) / 3.6
+    // Minutos enteros que faltan, nunca redondeados hacia arriba.
+    (m / v / 60).toInt() to m.toInt()
+}.minByOrNull { it.first }
 
 /** «Bus 1 de 2» o «Hacia el bus 2 de 2» cuando el viaje tiene más de un bus; si tiene uno, null. */
 private fun cualBus(it: Itinerary, guia: Guia): String? {

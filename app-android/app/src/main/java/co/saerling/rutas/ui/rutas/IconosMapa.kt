@@ -75,6 +75,17 @@ object IconosMapa {
     }
 
     /** Punto pequeño para los paraderos cuando el mapa está lejos. */
+    /** Tu destino: disco blanco con borde oscuro y una bandera. */
+    fun destino(c: Context): Bitmap = lienzo(c, 34f, 34f) { d ->
+        drawCircle(17 * d, 18 * d, 15 * d, relleno(SOMBRA))
+        drawCircle(17 * d, 17 * d, 15 * d, relleno(0xFFFFFFFF.toInt()))
+        drawCircle(17 * d, 17 * d, 12.5f * d, relleno(0xFF111114.toInt()))
+        val asta = relleno(0xFFFFFFFF.toInt())
+        drawRect(12.2f * d, 9 * d, 13.8f * d, 25 * d, asta)
+        val bandera = android.graphics.Path().apply { moveTo(13.8f * d, 9.5f * d); lineTo(23.5f * d, 12.5f * d); lineTo(13.8f * d, 16.5f * d); close() }
+        drawPath(bandera, relleno(0xFFFFFFFF.toInt()))
+    }
+
     fun punto(c: Context, estacion: Boolean, oscuro: Boolean): Bitmap = lienzo(c, 12f, 12f) { d ->
         drawCircle(6 * d, 6 * d, 5.5f * d, relleno(if (oscuro) 0xFF0E0E10.toInt() else 0xFFFFFFFF.toInt()))
         drawCircle(6 * d, 6 * d, 3.8f * d, relleno(if (estacion) 0xFFD7262C.toInt() else 0xFF2F6FC6.toInt()))

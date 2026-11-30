@@ -63,7 +63,11 @@ fun colorSistema(s: String?): Color = when (s) {
     else -> Color(0xFF8E8E93)
 }
 
-data class PuntoMapa(val id: String, val lat: Double, val lon: Double, val fuerte: Boolean = false, val estacion: Boolean = fuerte, val apagado: Boolean = false, val nombre: String? = null)
+/**
+ * Un punto del mapa. [color]: parada intermedia de un tramo, dibujada como círculo con borde de ese color (como en
+ * Paradero y Transit). [destino]: tu destino, con bandera.
+ */
+data class PuntoMapa(val id: String, val lat: Double, val lon: Double, val fuerte: Boolean = false, val estacion: Boolean = fuerte, val apagado: Boolean = false, val nombre: String? = null, val color: Color? = null, val destino: Boolean = false)
 data class TramoMapa(val puntos: List<List<Double>>, val color: Color, val discontinuo: Boolean = false)
 
 /** En las capturas de prueba (Robolectric) no hay motor de mapas: se pinta un mapa de mentira. */
@@ -217,8 +221,11 @@ fun Mapa(
                     )
                 })
             }
-            s.addLayer(LineLayer("tramos-borde", "tramos").withProperties(lineColor(Expression.get("color")), lineWidth(9f), lineOpacity(0.18f), lineCap("round"), lineJoin("round"), lineBlur(4f)))
-            s.addLayer(LineLayer("tramos-linea", "tramos").withProperties(lineColor(Expression.get("color")), lineWidth(4.5f), lineCap("round"), lineJoin("round")).withFilter(Expression.eq(Expression.get("punteado"), false)))
+            // Recorridos con borde del color del fondo y grosor según el zoom (como Paradero): se leen sobre cualquier calle.
+            val fondoMapa = if (TemaActual.oscuro) 0xFF0B0B0C.toInt() else 0xFFFFFFFF.toInt()
+            s.addLayer(LineLayer("tramos-borde", "tramos").withProperties(lineColor(Expression.get("color")), lineWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(10, 8f), Expression.stop(16, 18f))), lineOpacity(0.16f), lineCap("round"), lineJoin("round"), lineBlur(4f)))
+            s.addLayer(LineLayer("tramos-casco", "tramos").withProperties(lineColor(fondoMapa), lineWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(10, 5f), Expression.stop(16, 12f))), lineCap("round"), lineJoin("round")).withFilter(Expression.eq(Expression.get("punteado"), false)))
+            s.addLayer(LineLayer("tramos-linea", "tramos").withProperties(lineColor(Expression.get("color")), lineWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(10, 3f), Expression.stop(16, 8f))), lineCap("round"), lineJoin("round")).withFilter(Expression.eq(Expression.get("punteado"), false)))
             s.addLayer(LineLayer("tramos-pie", "tramos").withProperties(lineColor(Expression.get("color")), lineWidth(3.5f), lineCap("round"), lineDasharray(arrayOf(0.1f, 2f))).withFilter(Expression.eq(Expression.get("punteado"), true)))
             val oscuro = TemaActual.oscuro
             for (e in listOf(true, false)) {
@@ -228,6 +235,15 @@ fun Mapa(
                 s.addImage("punto-$k", IconosMapa.punto(ctx, e, oscuro))
             }
             // Lejos, puntos de color; de cerca, la placa con el bus (como las señales de la calle).
+            s.addImage("destino", IconosMapa.destino(ctx))
+            // Paradas intermedias de un tramo: círculos del color de su ruta, que crecen con el zoom.
+            s.addLayer(CircleLayer("puntos-circulo", "puntos").withProperties(
+                circleRadius(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(11, 2.5f), Expression.stop(16, 6f))),
+                circleColor(fondoMapa), circleStrokeColor(Expression.get("color")),
+                circleStrokeWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(11, 1.5f), Expression.stop(16, 3f))),
+                circleOpacity(Expression.switchCase(Expression.eq(Expression.get("apagado"), true), Expression.literal(0.35f), Expression.literal(1f))),
+                circleStrokeOpacity(Expression.switchCase(Expression.eq(Expression.get("apagado"), true), Expression.literal(0.35f), Expression.literal(1f))),
+            ).withFilter(Expression.neq(Expression.get("color"), "")))
             s.addLayer(SymbolLayer("puntos", "puntos").withProperties(
                 // Las estaciones (orden 1, más espaciadas) pasan a placa en 14.6; los paraderos SITP, cada 200 m, esperan
                 // a 15.6: antes, en la vista de una ruta, sus placas se montaban unas sobre otras.
@@ -240,7 +256,7 @@ fun Mapa(
                 iconAllowOverlap(true), iconIgnorePlacement(true), symbolSortKey(Expression.get("orden")),
                 // Las paradas por las que ya pasaste (en la guía) se apagan.
                 iconOpacity(Expression.switchCase(Expression.eq(Expression.get("apagado"), true), Expression.literal(0.32f), Expression.literal(1f))),
-            ))
+            ).withFilter(Expression.eq(Expression.get("color"), "")))
             // Nombres de las estaciones (y de las paradas donde subes o bajas), como en Paradero y Transit.
             s.addLayer(SymbolLayer("puntos-nombre", "puntos").withProperties(
                 textField(Expression.get("nombre")), textFont(arrayOf("Open Sans Bold")), textSize(11f),
@@ -309,6 +325,8 @@ fun Mapa(
                 addNumberProperty("orden", if (p.fuerte) 2 else if (p.estacion) 1 else 0)
                 addBooleanProperty("apagado", p.apagado)
                 addStringProperty("nombre", p.nombre.orEmpty())
+                addStringProperty("color", p.color?.let { String.format("#%06X", 0xFFFFFF and it.toArgb()) } ?: "")
+                if (p.destino) { addStringProperty("cerca", "destino"); addStringProperty("lejos", "destino"); addStringProperty("anclaLejos", "center") }
             }
         }))
     }
