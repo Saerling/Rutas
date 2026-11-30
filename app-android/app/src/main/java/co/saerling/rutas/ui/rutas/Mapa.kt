@@ -42,6 +42,9 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
+/** Desde esta inclinación (grados) los buses se dibujan de lado. */
+private const val INCLINADO = 12.0
+
 /** Mapas de CARTO sobre OpenStreetMap: los mismos que guarda la descarga sin conexión. */
 object EstilosMapa {
     const val CLARO = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
@@ -126,7 +129,10 @@ fun Mapa(
             .foregroundLoadColor(LectorColors.Bg.toArgb())).apply {
             onCreate(null)
             getMapAsync { m ->
-                m.uiSettings.apply { isCompassEnabled = false; isRotateGesturesEnabled = false; isTiltGesturesEnabled = false; isAttributionEnabled = false; isLogoEnabled = false }
+                // Inclinar con dos dedos (como en Paradero): los edificios salen en 3D y los buses se ven de lado.
+                m.uiSettings.apply { isCompassEnabled = false; isRotateGesturesEnabled = false; isTiltGesturesEnabled = true; isAttributionEnabled = false; isLogoEnabled = false }
+                // Los dibujos de los buses de lado (32 por sistema) se cargan solo cuando el mapa los pide.
+                addOnStyleImageMissingListener { id -> if (id.startsWith("bus3d_")) m.style?.let { st -> BusesEnMovimiento.lado(ctx, id)?.let { st.addImage(id, it) } } }
                 m.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder().target(LatLng(centro.first, centro.second)).zoom(zoom).build()
                 // Escuchas una sola vez por mapa (no en cada cambio de estilo), con la acción más reciente.
                 m.addOnCameraMoveStartedListener { razon -> if (razon == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movidoPorUsuario[0] = true }
@@ -166,6 +172,7 @@ fun Mapa(
     // Estilo según el tema; al cambiar, las capas se vuelven a poner.
     LaunchedEffect(mapa, url) {
         val m = mapa ?: return@LaunchedEffect
+        val oscuroMapa = TemaActual.oscuro
         m.setStyle(Style.Builder().fromUri(url)) { s ->
             s.addSource(GeoJsonSource("tramos"))
             s.addSource(GeoJsonSource("puntos"))
@@ -186,6 +193,18 @@ fun Mapa(
                 circleColor(Expression.get("color")), circleOpacity(0.38f), circleBlur(0.85f),
                 circleRadius(Expression.interpolate(Expression.exponential(2f), Expression.zoom(), Expression.stop(10, 14f), Expression.stop(13, 60f), Expression.stop(16, 420f))),
             ))
+            // Edificios en 3D al acercarse y con el mapa inclinado (los mosaicos de CARTO traen la altura de OpenMapTiles).
+            if (s.getSource("carto") != null) runCatching {
+                s.addLayer(org.maplibre.android.style.layers.FillExtrusionLayer("edificios", "carto").apply {
+                    sourceLayer = "building"; minZoom = 14.5f
+                    setProperties(
+                        fillExtrusionColor(if (oscuroMapa) 0xFF1E1F23.toInt() else 0xFFE2E4E8.toInt()),
+                        fillExtrusionHeight(Expression.coalesce(Expression.get("render_height"), Expression.literal(9))),
+                        fillExtrusionBase(Expression.coalesce(Expression.get("render_min_height"), Expression.literal(0))),
+                        fillExtrusionOpacity(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(14.5, 0f), Expression.stop(16, 0.85f))),
+                    )
+                })
+            }
             s.addLayer(LineLayer("tramos-borde", "tramos").withProperties(lineColor(Expression.get("color")), lineWidth(9f), lineOpacity(0.18f), lineCap("round"), lineJoin("round"), lineBlur(4f)))
             s.addLayer(LineLayer("tramos-linea", "tramos").withProperties(lineColor(Expression.get("color")), lineWidth(4.5f), lineCap("round"), lineJoin("round")).withFilter(Expression.eq(Expression.get("punteado"), false)))
             s.addLayer(LineLayer("tramos-pie", "tramos").withProperties(lineColor(Expression.get("color")), lineWidth(3.5f), lineCap("round"), lineDasharray(arrayOf(0.1f, 2f))).withFilter(Expression.eq(Expression.get("punteado"), true)))
@@ -277,17 +296,26 @@ fun Mapa(
     LaunchedEffect(estilo, resaltado) {
         val s = estilo ?: return@LaunchedEffect
         val fuente = s.getSourceAs<GeoJsonSource>("buses") ?: return@LaunchedEffect
+        var deLado = false
         while (true) {
             val quieto = co.saerling.rutas.ui.Mov.reducido
             // Al ritmo de la pantalla (no un temporizador suelto): cada cuadro cae justo antes de dibujar.
             androidx.compose.runtime.withFrameNanos { }
             val cuadro = movimiento.cuadro(quieto)
+            // Con el mapa inclinado, cada bus usa el dibujo de lado que toca según hacia dónde va y cómo miras el mapa.
+            val camara = mapa?.cameraPosition
+            val inclinado = (camara?.tilt ?: 0.0) > INCLINADO
+            if (inclinado != deLado) {
+                deLado = inclinado
+                s.getLayer("buses")?.setProperties(iconRotationAlignment(if (inclinado) "viewport" else "map"), iconPitchAlignment(if (inclinado) "viewport" else "map"))
+            }
+            val vista = camara?.bearing ?: 0.0
             fuente.setGeoJson(FeatureCollection.fromFeatures(cuadro.map { b ->
                 Feature.fromGeometry(Point.fromLngLat(b.en[0], b.en[1])).apply {
                     addStringProperty("id", b.id)
-                    addStringProperty("icono", BusesEnMovimiento.icono(b.sistema))
+                    addStringProperty("icono", if (inclinado) BusesEnMovimiento.iconoLado(b.sistema, b.rumbo - vista) else BusesEnMovimiento.icono(b.sistema))
                     addStringProperty("codigo", b.codigo.orEmpty())
-                    addNumberProperty("rumbo", b.rumbo)
+                    addNumberProperty("rumbo", if (inclinado) 0.0 else b.rumbo)
                     addNumberProperty("foco", if (b.id == resaltado) 1 else 0)
                 }
             }))

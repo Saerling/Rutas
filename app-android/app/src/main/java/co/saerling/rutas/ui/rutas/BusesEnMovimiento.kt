@@ -240,6 +240,22 @@ class BusesEnMovimiento {
             "zonal_especial" to R.drawable.bus_zonal_especial, "transmicable" to R.drawable.bus_transmicable, "other" to R.drawable.bus_other,
         )
 
+        /**
+         * El dibujo de lado (mapa inclinado), como Paradero: 32 giros por sistema, renderizados en 3D con la cámara a 50°
+         * (design/buses3d.py). [relativo] es el rumbo del bus menos el del mapa.
+         */
+        fun iconoLado(sistema: String?, relativo: Double): String {
+            val s = if (sistema != null && sistema in SISTEMAS) sistema else "other"
+            val t = Math.round(((relativo % 360 + 360) % 360) / (360.0 / GIROS)).toInt() % GIROS
+            return "bus3d_${s}_t%02d".format(t)
+        }
+        const val GIROS = 32
+
+        /** Carga un dibujo de lado de assets/buses3d (están a 2x: se marcan xhdpi para que salgan a su tamaño). */
+        fun lado(c: Context, id: String): Bitmap? = runCatching {
+            c.assets.open("buses3d/$id.png").use { BitmapFactory.decodeStream(it) }.also { it.density = DisplayMetrics.DENSITY_XHIGH }
+        }.getOrNull()
+
         fun icono(sistema: String?): String = "bus-${if (sistema != null && sistema in SISTEMAS) sistema else "other"}"
 
         /** Los PNG vienen a 3x: se marcan como xxhdpi para que MapLibre los dibuje a su tamaño real. */
