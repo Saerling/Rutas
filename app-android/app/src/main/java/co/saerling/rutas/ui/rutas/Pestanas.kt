@@ -146,7 +146,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
         fijo = bus?.let { b -> { TarjetaBus(b, siguiendo, { siguiendo = !siguiendo; Tacto.alternar(siguiendo) }, verRuta = b.routeId?.let { r -> { abrir(Capa.Ruta(r)) } }) { tocado = null } } },
         mapa = { abajo, pedido ->
             Mapa(
-                Modifier.fillMaxSize(), centro = base ?: Ubicacion.BOGOTA, zoom = if (base != null) 15.5 else 11.5,
+                Modifier.fillMaxSize(), principal = true, centro = base ?: Ubicacion.BOGOTA, zoom = if (base != null) 15.5 else 11.5,
                 puntos = cerca.orEmpty().take(25).map { PuntoMapa(it.id, it.lat, it.lon, it.kind == "station") }, yo = punto,
                 encuadrar = if (zona != null) emptyList() else listOfNotNull(punto) + cerca.orEmpty().take(6).map { it.lat to it.lon },
                 alTocarPunto = { id -> abrir(Capa.Paradero(id)) },

@@ -1,5 +1,6 @@
 package co.saerling.rutas.ui.rutas
 
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -82,6 +83,8 @@ private fun iniciarMapLibre(c: Context) = MapLibre.getInstance(c.applicationCont
 @Composable
 fun Mapa(
     modifier: Modifier = Modifier,
+    /** Solo el mapa de la pestaña Cerca: se pausa cuando una página lo tapa ([TapaMapa]). */
+    principal: Boolean = false,
     centro: Pair<Double, Double>,
     zoom: Double = 14.0,
     puntos: List<PuntoMapa> = emptyList(),
@@ -352,10 +355,13 @@ fun Mapa(
         var ultimaCam = 0L
         var vistos = 0
         var vacio = false
+        var firmaPrevia = 0L
         while (true) {
+            // Con una página abierta encima, el mapa no se ve: los buses se congelan hasta que se cierre.
+            if (principal && TapaMapa.activa) { androidx.compose.runtime.snapshotFlow { TapaMapa.activa }.first { !it }; ultimoCuadro = 0L; firmaPrevia = 0L }
             val quieto = co.saerling.rutas.ui.Mov.reducido
-            // Al ritmo de la pantalla: se espera el próximo cuadro y se salta hasta que pase el intervalo (30 por segundo,
-            // menos con muchos buses). Antes el delay se sumaba al cuadro y quedaban unos 20 por segundo.
+            // Al ritmo de la pantalla: se espera el próximo cuadro y se salta hasta que pase el intervalo (20 por segundo,
+            // 15 con muchos buses). A 30 por segundo el mapa calentaba el teléfono: un bus avanza menos de un píxel entre cuadros.
             val intervalo = when { quieto -> BusesEnMovimiento.QUIETO_MS; vistos > BusesEnMovimiento.MUCHOS -> BusesEnMovimiento.CUADRO_LLENO_MS; else -> BusesEnMovimiento.CUADRO_MS }
             var t = androidx.compose.runtime.withFrameNanos { it / 1_000_000 }
             while (t - ultimoCuadro < intervalo) t = androidx.compose.runtime.withFrameNanos { it / 1_000_000 }
@@ -373,8 +379,21 @@ fun Mapa(
             if (inclinado != deLado) {
                 deLado = inclinado
                 s.getLayer("buses")?.setProperties(iconRotationAlignment(if (inclinado) "viewport" else "map"), iconPitchAlignment(if (inclinado) "viewport" else "map"))
+                firmaPrevia = 0L
             }
             val vista = camara?.bearing ?: 0.0
+            // setGeoJson rehace la fuente entera (teselado + colocación de iconos) en MapLibre: es lo más caro del mapa.
+            // Si ningún bus se movió de forma visible (~10 cm, 1° de giro) desde el último cuadro, no se manda nada.
+            var firma = 1125899906842597L + (if (inclinado) 7L else 0L) + Math.round(vista) * 31L
+            for (b in cuadro) {
+                firma = firma * 31 + b.id.hashCode()
+                firma = firma * 31 + Math.round(b.en[0] * 1e6)
+                firma = firma * 31 + Math.round(b.en[1] * 1e6)
+                firma = firma * 31 + Math.round(b.rumbo)
+                firma = firma * 31 + (if (b.id == resaltado) 1 else 0) + (if (b.viejo) 2 else 0)
+            }
+            if (firma == firmaPrevia) continue
+            firmaPrevia = firma
             fuente.setGeoJson(FeatureCollection.fromFeatures(cuadro.map { b ->
                 Feature.fromGeometry(Point.fromLngLat(b.en[0], b.en[1])).apply {
                     addStringProperty("id", b.id)
@@ -516,4 +535,9 @@ fun metrosEntre(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
 fun colorIncidente(tipo: String, magnitud: Int): Color = when (tipo) {
     "cierre" -> Color(0xFF9B1C1C); "accidente" -> Color(0xFFD7262C); "obra" -> Color(0xFFF08A24)
     else -> when (magnitud) { 3, 4 -> Color(0xFFB4232A); 2 -> Color(0xFFE5484D); else -> Color(0xFFF2A33D) }
+}
+
+/** Hay una página a pantalla completa encima del mapa (lo pone RutasApp): el bucle de buses se detiene mientras tanto. */
+object TapaMapa {
+    var activa by androidx.compose.runtime.mutableStateOf(false)
 }

@@ -1,5 +1,6 @@
 package co.saerling.rutas.ui.rutas
 
+import androidx.compose.runtime.SideEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
@@ -66,6 +67,9 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
     BackHandler(pila.isEmpty() && pestana != Pestana.Cerca) { pestana = Pestana.Cerca }
 
     val abierta = pila.isNotEmpty()
+    // Con una página encima (salvo IrA, que no dibuja nada) el mapa y el fondo vivo quedan tapados: se pausan.
+    val tapado = pila.lastOrNull().let { it != null && it != Capa.IrA }
+    SideEffect { TapaMapa.activa = tapado }
     val retroceso = remember { Animatable(0f) }
     LaunchedEffect(abierta) {
         if (abierta) retroceso.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 150f, visibilityThreshold = 0.001f))
@@ -75,7 +79,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
 
     Box(Modifier.fillMaxSize().background(LectorColors.Bg)) {
         Box(Modifier.fillMaxSize().raizCristal(CristalApp)) {
-            FondoVivo(Aspecto.fondo, Modifier.fillMaxSize(), acento = androidx.compose.material3.MaterialTheme.colorScheme.primary)
+            FondoVivo(Aspecto.fondo, Modifier.fillMaxSize(), fijo = tapado || pestana == Pestana.Cerca, acento = androidx.compose.material3.MaterialTheme.colorScheme.primary)
             AnimatedContent(
                 targetState = pestana, label = "pestanas",
                 modifier = Modifier.graphicsLayer {

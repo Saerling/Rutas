@@ -274,12 +274,12 @@ class BusesEnMovimiento {
         const val SALTO_M = 2000.0
         const val GIRO = 0.09
         /**
-         * Treinta cuadros por segundo (como Paradero, que mueve los buses en cada cuadro): a diez se veían los saltitos.
-         * Con muchos buses en pantalla baja a [CUADRO_LLENO_MS] para dejar tiempo al resto de la app.
+         * Veinte cuadros por segundo: a diez se veían los saltitos y a treinta el mapa calentaba el teléfono (cada cuadro
+         * rehace la fuente de MapLibre). Con muchos buses en pantalla baja a [CUADRO_LLENO_MS] (15 por segundo).
          */
-        const val CUADRO_MS = 33L
-        const val CUADRO_LLENO_MS = 50L
-        const val MUCHOS = 220
+        const val CUADRO_MS = 50L
+        const val CUADRO_LLENO_MS = 66L
+        const val MUCHOS = 150
         const val QUIETO_MS = 1_000L
 
         /** Los íconos de Paradero: un bus pequeño visto desde arriba, del color de su sistema. */
