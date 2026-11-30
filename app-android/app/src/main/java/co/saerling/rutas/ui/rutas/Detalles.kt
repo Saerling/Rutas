@@ -164,7 +164,7 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                                 Insignia(primero.code, primero.system, grande = true)
                                 Spacer(Modifier.width(12.dp))
                                 Text(primero.name, style = LectorType.Section, color = LectorColors.Text, modifier = Modifier.weight(1f), maxLines = 2)
-                                Minutos(primero, grande = true, feedVivo = det.feed.live)
+                                TarjetaLlegada(primero.minutes, det.feed.live && primero.basis != "scheduled", colorSistema(primero.system), grande = true)
                                 Campana(primero, det.stop.id, det.stop.name)
                             }
                             Text(puntualidad(primero), style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.padding(top = 8.dp))
@@ -194,7 +194,7 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                                     Box(Modifier.widthIn(min = 56.dp)) { Insignia(a.code, a.system) }
                                     Spacer(Modifier.width(8.dp))
                                     Text(a.name, style = LectorType.Body, color = LectorColors.Text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Minutos(a, feedVivo = det.feed.live)
+                                    TarjetaLlegada(a.minutes, det.feed.live && a.basis != "scheduled", colorSistema(a.system))
                                     Campana(a, det.stop.id, det.stop.name)
                                 }
                                 if (index < siguientes.lastIndex) {
@@ -601,7 +601,9 @@ private fun paradasIntermedias(it: Itinerary, guia: Guia): List<PuntoMapa> {
     val t = when (guia) { is Guia.EnBus -> guia.tramo; is Guia.EnParada -> guia.tramo; else -> return emptyList() }
     val l = it.legs.getOrNull(t)?.takeIf { l -> l.mode == "transit" } ?: return emptyList()
     val e = l.system == "troncal" || l.system == "dual"
-    return l.stops.mapIndexed { k, s -> PuntoMapa("m$t-$k", s.lat, s.lon, estacion = e) }
+    // Las que ya pasaste quedan apagadas (l.stops empieza en la parada 1 de Leg.paradas()).
+    val pasadas = (guia as? Guia.EnBus)?.ultima ?: 0
+    return l.stops.mapIndexed { k, s -> PuntoMapa("m$t-$k", s.lat, s.lon, estacion = e, apagado = k + 1 <= pasadas) }
 }
 
 /** «Llegas 7:09 · 12 min», contando desde ahora; null si ya pasó la hora o no se sabe. */
@@ -965,7 +967,8 @@ private fun ProximoBus(it: Itinerary, guia: Guia) {
                 Text("${if (l.live) "En vivo" else "Según horario"} · ${hora(l.start)}", style = LectorType.Label, color = LectorColors.Muted)
             }
         }
-        Text(if (faltan <= 0) "Ya" else if (faltan < 60) "$faltan min" else hora(l.start), style = LectorType.Hero.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text)
+        if (faltan < 60) TarjetaLlegada(faltan.coerceAtLeast(0), l.live, colorSistema(l.system), grande = true)
+        else Text(hora(l.start), style = LectorType.Hero.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text)
     }
 }
 

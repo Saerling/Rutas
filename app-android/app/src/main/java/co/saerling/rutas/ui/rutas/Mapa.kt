@@ -63,7 +63,7 @@ fun colorSistema(s: String?): Color = when (s) {
     else -> Color(0xFF8E8E93)
 }
 
-data class PuntoMapa(val id: String, val lat: Double, val lon: Double, val fuerte: Boolean = false, val estacion: Boolean = fuerte)
+data class PuntoMapa(val id: String, val lat: Double, val lon: Double, val fuerte: Boolean = false, val estacion: Boolean = fuerte, val apagado: Boolean = false)
 data class TramoMapa(val puntos: List<List<Double>>, val color: Color, val discontinuo: Boolean = false)
 
 /** En las capturas de prueba (Robolectric) no hay motor de mapas: se pinta un mapa de mentira. */
@@ -226,6 +226,8 @@ fun Mapa(
                     Expression.stop(14.6, Expression.switchCase(Expression.eq(Expression.get("orden"), Expression.literal(1)), Expression.literal("bottom"), Expression.get("anclaLejos"))),
                     Expression.stop(15.6, Expression.literal("bottom")))),
                 iconAllowOverlap(true), iconIgnorePlacement(true), symbolSortKey(Expression.get("orden")),
+                // Las paradas por las que ya pasaste (en la guía) se apagan.
+                iconOpacity(Expression.switchCase(Expression.eq(Expression.get("apagado"), true), Expression.literal(0.32f), Expression.literal(1f))),
             ))
             // Tramo recorrido por cada bus en tráfico mixto, del color de su velocidad (debajo de los buses).
             s.addLayer(LineLayer("trafico", "trafico").withProperties(
@@ -283,6 +285,7 @@ fun Mapa(
                 addStringProperty("lejos", if (p.fuerte) "placa-$k-g" else "punto-$k")
                 addStringProperty("anclaLejos", if (p.fuerte) "bottom" else "center")
                 addNumberProperty("orden", if (p.fuerte) 2 else if (p.estacion) 1 else 0)
+                addBooleanProperty("apagado", p.apagado)
             }
         }))
     }

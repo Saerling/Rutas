@@ -35,6 +35,8 @@ import kotlinx.serialization.Serializable
     val routeId: String? = null, val kmh: Double? = null, val from: List<Double>? = null,
     /** El tramo recorrido desde el reporte anterior, siguiendo la calle ([lon, lat]). */
     val trail: List<List<Double>>? = null,
+    /** Ritmo que el modelo de tiempos espera en el tramo en que va (km/h): para moverlo antes del segundo reporte. */
+    val expectedKmh: Double? = null,
 )
 
 /** Boletín oficial de TransMilenio (su web; lo mismo que publican en WhatsApp y X). */

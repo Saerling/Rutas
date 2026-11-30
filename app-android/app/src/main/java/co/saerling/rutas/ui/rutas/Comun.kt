@@ -14,6 +14,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -144,6 +146,48 @@ fun Minutos(a: Arrival, grande: Boolean = false, feedVivo: Boolean = true) {
         if (m != null && m > 0 && co.saerling.rutas.fx.fxOn("slidingnumber")) co.saerling.rutas.fx.NumeroFlow(m, estilo, color = LectorColors.Text, sufijo = " min")
         else if (m != null && m > 0) Text("$m min", style = estilo, color = LectorColors.Text)
         else Text(if (m == null) "—" else "Ya", style = estilo, color = LectorColors.Text)
+    }
+}
+
+/**
+ * Tarjeta de llegada, como las de Transit 6.0 pero sin neón: el número grande de minutos sobre el color de la ruta.
+ * En vivo va rellena y con las ondas de «en vivo»; según horario va solo con el borde del color de la ruta, así se
+ * distingue de un vistazo qué es dato real y qué es horario. Los minutos nunca se redondean hacia arriba (Paradero:
+ * si dice 2, faltan por lo menos 2).
+ */
+@Composable
+fun TarjetaLlegada(minutos: Int?, vivo: Boolean, color: Color, modifier: Modifier = Modifier, grande: Boolean = false) {
+    val ancho = if (grande) 70.dp else 52.dp
+    val alto = if (grande) 76.dp else 50.dp
+    val forma = SuaveShape(if (grande) 20.dp else 14.dp)
+    val tinta = if (vivo) Color.White else LectorColors.Text
+    val texto = when { minutos == null -> "—"; minutos <= 0 -> "Ya"; minutos < 100 -> "$minutos"; else -> "99+" }
+    Box(
+        modifier.size(ancho, alto).clip(forma)
+            .then(if (vivo) Modifier.background(color) else Modifier.border(2.dp, color.copy(alpha = 0.8f), forma).background(color.copy(alpha = 0.08f)))
+            .semantics(mergeDescendants = true) { contentDescription = "${if (minutos == null) "Sin dato" else if (minutos <= 0) "Llega ya" else "$minutos minutos"}, ${if (vivo) "en vivo" else "según horario"}" },
+        Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(texto, color = tinta, fontWeight = FontWeight.Bold, fontSize = if (grande) 30.sp else 19.sp, lineHeight = if (grande) 30.sp else 19.sp, maxLines = 1)
+            if (minutos != null && minutos > 0) Text("min", color = tinta.copy(alpha = 0.85f), fontSize = if (grande) 12.sp else 10.sp, lineHeight = 11.sp, maxLines = 1)
+        }
+        if (vivo) OndasVivo(tinta, Modifier.align(Alignment.TopEnd).padding(if (grande) 7.dp else 4.dp).size(if (grande) 12.dp else 9.dp))
+    }
+}
+
+/** Las ondas de «en vivo» (como una señal), quietas: sin animación infinita para no gastar batería en listas. */
+@Composable
+fun OndasVivo(color: Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val g = size.minDimension * 0.16f
+        drawCircle(color, g * 0.9f, androidx.compose.ui.geometry.Offset(g, size.height - g))
+        for (k in 1..2) {
+            val r = size.minDimension * (0.42f * k)
+            drawArc(color.copy(alpha = 0.9f - 0.25f * k), -90f, 90f, false,
+                androidx.compose.ui.geometry.Offset(g - r, size.height - g - r), androidx.compose.ui.geometry.Size(r * 2, r * 2),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(g * 0.95f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
     }
 }
 

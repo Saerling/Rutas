@@ -147,8 +147,15 @@ class BusesEnMovimiento {
         val linea = sobre?.first ?: -1
         val recorrido = sobre?.second
         if (vieja == null) {
-            val rumbo = if (sobre != null) lineas[linea].puntoEn(recorrido!!).second else b.bearing ?: 0.0
-            return Pista(fixAt, fix, linea, recorrido, if (enCamino && sobre != null) CRUCERO else 0.0, false, 0.0, 0.0, rumbo, null, ahora, b.code, b.system)
+            val rumboLinea = if (sobre != null) lineas[linea].puntoEn(recorrido!!).second else null
+            val rumbo = rumboLinea ?: b.bearing ?: 0.0
+            // Con un solo reporte no hay velocidad medida: se usa el ritmo que el modelo de tiempos espera en ese tramo
+            // a esta hora (o el de ciudad, para el bus que vas a tomar). Si el bus mira al revés de la línea, va hacia atrás.
+            val esperada = b.expectedKmh?.takeIf { it > 0.5 }?.let { min(TOPE, it / 3.6) }
+            val ritmo = esperada ?: if (enCamino) CRUCERO else 0.0
+            val alReves = rumboLinea != null && b.bearing != null && abs(((b.bearing - rumboLinea + 540) % 360) - 180) > 100
+            val (este, norte) = if (sobre == null && esperada != null && b.bearing != null) esperada * kotlin.math.sin(rad(b.bearing)) to esperada * cos(rad(b.bearing)) else 0.0 to 0.0
+            return Pista(fixAt, fix, linea, recorrido, if (sobre != null) (if (alReves) -ritmo else ritmo) else 0.0, false, este, norte, rumbo, null, ahora, b.code, b.system)
         }
         if (fixAt <= vieja.fixAt) return vieja
         val segundos = (fixAt - vieja.fixAt) / 1000.0

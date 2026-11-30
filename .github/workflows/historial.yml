@@ -1,0 +1,40 @@
+name: Historial (modelo de tiempos)
+
+# Junta los pasos de los buses por cada parada (GPS abierto de TransMilenio) para entrenar el modelo de tiempos.
+# Cuatro turnos de casi 6 h cubren el día; cada uno sube su archivo a la versión "historial".
+on:
+  schedule:
+    - cron: "0 9 * * *"   # 4:00 a. m. en Bogotá
+    - cron: "0 15 * * *"  # 10:00 a. m.
+    - cron: "0 21 * * *"  # 4:00 p. m.
+    - cron: "0 3 * * *"   # 10:00 p. m.
+  workflow_dispatch:
+    inputs:
+      minutos: { description: "Minutos de recolección", default: "350" }
+
+permissions:
+  contents: write
+
+concurrency: { group: historial, cancel-in-progress: false }
+
+jobs:
+  recolectar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install gtfs-realtime-bindings==1.0.0
+      - name: Recolectar
+        run: |
+          nombre="pasos-$(date -u +%Y%m%d-%H%M).csv.gz"
+          echo "NOMBRE=$nombre" >> "$GITHUB_ENV"
+          python3 scripts/ml/recolectar.py "$nombre" "${{ inputs.minutos || '350' }}"
+      - name: Publicar
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          [ -f "$NOMBRE" ] || exit 0
+          gh release view historial >/dev/null 2>&1 || gh release create historial --title "Historial de pasos (datos)" --notes "Pasos de cada bus por cada parada, del GPS abierto de TransMilenio. Con esto se entrena el modelo de tiempos; no es una versión de la app." --latest=false --prerelease
+          gh release upload historial "$NOMBRE" --clobber

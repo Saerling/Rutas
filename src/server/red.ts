@@ -1,5 +1,6 @@
 import { CromaError } from "./croma";
 import { leerFeed, leerViajes, type AlertaRt, type Vehiculo, type ViajeRt } from "./gtfsrt";
+import { contexto, tiempos } from "./modelo";
 
 /**
  * La red de TransMilenio/SITP sin intermediarios: el índice que arma scripts/red.py con el GTFS oficial
@@ -166,10 +167,12 @@ export async function posiciones(): Promise<Posiciones> {
   let ts = p.ts;
   const frescos = vehiculos.filter((v) => ahora - v.ts <= 300);
   if (frescos.length < POCOS_GPS) {
-    const [rd, vj] = await Promise.all([red(), rt("tripupdates.pb", 30_000, leerViajes).catch(() => null)]);
+    const [rd, vj, mc] = await Promise.all([red(), rt("tripupdates.pb", 30_000, leerViajes).catch(() => null), contexto().catch(() => null)]);
     if (vj) {
       const conGps = new Set(frescos.map((v) => v.id));
-      vehiculos = [...frescos, ...estimados(rd, vj.viajes, ahora).filter((v) => !conGps.has(v.id))];
+      // Con el modelo, el avance de cada bus sigue los tiempos reales de cada tramo a esa hora, no solo el horario.
+      const tiemposDe = mc ? (p: Patron, salidaSeg: number) => tiempos(mc.m, mc.ctx, rd, p, salidaSeg / 3600) : undefined;
+      vehiculos = [...frescos, ...estimados(rd, vj.viajes, ahora, tiemposDe).filter((v) => !conGps.has(v.id))];
       ts = Math.max(ts, vj.ts);
     }
   }
@@ -181,7 +184,7 @@ export async function posiciones(): Promise<Posiciones> {
 const segDe = (h: string) => { const [a, b, c] = h.split(":").map(Number); return a * 3600 + b * 60 + (c || 0); };
 
 /** Dónde va cada bus en viaje según su horario: en qué tramo y cuánto lleva, pegado a la vía. */
-function estimados(rd: Red, viajes: ViajeRt[], ahora: number): Vehiculo[] {
+function estimados(rd: Red, viajes: ViajeRt[], ahora: number, tiemposDe?: (p: Patron, salidaSeg: number) => number[]): Vehiculo[] {
   const out: Vehiculo[] = [];
   const svcs = new Map<string, Set<string>>();
   for (const v of viajes) {
@@ -204,7 +207,7 @@ function estimados(rd: Red, viajes: ViajeRt[], ahora: number): Vehiculo[] {
       }
     }
     if (!patron) continue;
-    const t = patron.t;
+    const t = tiemposDe?.(patron, sal) ?? patron.t;
     let k = 0;
     while (k < t.length - 2 && t[k + 1] <= e) k++;
     if (e >= t[t.length - 1]) continue; // ya llegó
@@ -311,9 +314,8 @@ export function ubicar(rd: Red, v: Vehiculo): Ubicado | null {
   return { patron: mejor.patron, k: mejor.k, f: mejor.f };
 }
 
-/** Segundos que le faltan al bus (desde su reporte) para llegar a la parada j del recorrido. */
-export function faltan(u: Ubicado, j: number): number {
-  const t = u.patron.t;
+/** Segundos que le faltan al bus (desde su reporte) para llegar a la parada j del recorrido ([t]: tiempos del modelo o del horario). */
+export function faltan(u: Ubicado, j: number, t: number[] = u.patron.t): number {
   const k1 = Math.min(u.k + 1, t.length - 1);
   return (1 - u.f) * (t[k1] - t[u.k]) + (t[j] - t[k1]);
 }

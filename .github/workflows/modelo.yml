@@ -1,0 +1,48 @@
+name: Modelo de tiempos
+
+# Entrena a diario el modelo de tiempos con el historial de pasos y lo publica en la versión "modelo" si mejora al
+# horario publicado. El servidor lo baja solo (cada 6 h); no hace falta actualizar la app.
+on:
+  schedule:
+    - cron: "0 10 * * *" # 5:00 a. m. en Bogotá
+  workflow_dispatch:
+  push:
+    paths: ["scripts/ml/entrenar.py", ".github/workflows/modelo.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  entrenar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r scripts/ml/requirements.txt
+      - name: Bajar historial (últimos 45 días) y la red
+        run: |
+          mkdir -p pasos
+          gh release view historial >/dev/null 2>&1 || { echo "Todavía no hay historial."; exit 0; }
+          desde=$(date -u -d '45 days ago' +%Y%m%d)
+          for a in $(gh release view historial --json assets -q '.assets[].name'); do
+            d=$(echo "$a" | sed -E 's/pasos-([0-9]{8}).*/\1/')
+            if [ "$d" -ge "$desde" ]; then gh release download historial -p "$a" -D pasos; fi
+            # Lo de hace más de 75 días ya no se usa: se borra para no llenar la versión (máximo 1.000 archivos).
+            if [ "$d" -lt "$(date -u -d '75 days ago' +%Y%m%d)" ]; then gh release delete-asset historial "$a" -y; fi
+          done
+          gh release download red -p red.json.gz
+      - name: Entrenar
+        run: |
+          [ -f red.json.gz ] || exit 0
+          python3 scripts/ml/entrenar.py pasos red.json.gz modelo.json.gz --metricas metricas.json
+          cat metricas.json
+      - name: Publicar (solo si mejora al horario)
+        run: |
+          [ -f modelo.json.gz ] && [ "$(python3 -c 'import json;print(json.load(open("metricas.json"))["publicar"])')" = "True" ] || { echo "No se publica."; exit 0; }
+          notas=$(python3 -c 'import json;m=json.load(open("metricas.json"));print(f"Modelo de tiempos entrenado con {m[\"tramos\"]:,} tramos de {m[\"dias\"]} días. Error medio por tramo: horario {m[\"mae_horario_s\"]} s → modelo {m[\"mae_modelo_s\"]} s ({m[\"mejora_pct\"]} % mejor). Lo usa el servidor de Rutas; no es una versión de la app.")')
+          gh release view modelo >/dev/null 2>&1 || gh release create modelo --title "Modelo de tiempos (datos)" --notes "$notas" --latest=false --prerelease
+          gh release edit modelo --notes "$notas"
+          gh release upload modelo modelo.json.gz metricas.json --clobber

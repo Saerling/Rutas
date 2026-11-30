@@ -4,6 +4,7 @@ import type { Alert, Arrival, Bus, Feed, Health, IncomingBus, LiveBus, Nearby, T
 
 import type { AlertaRt, Vehiculo } from "./gtfsrt";
 import { conTomTom } from "./tomtom";
+import { contexto, ritmo, tiempos, type Contexto, type Modelo } from "./modelo";
 import { alertas, decodificar, enVia, faltan, marchas, metros, tramoEntre, normalizar, pasadasHoy, posiciones, red, relojBogota, rumbo, ubicar, type Patron, type Red, type Ubicado } from "./red";
 
 /**
@@ -140,7 +141,7 @@ export async function stopDetail(stopId: string): Promise<StopDetail | null> {
   if (i === undefined) return null;
   const objetivo = new Set([i, ...(rd.hijos.get(i) ?? [])]);
   const ids = new Set([...objetivo].map((k) => rd.paradas[k][0]));
-  const [pos, avisos] = await Promise.all([posiciones().catch(() => null), alertasDe(rd, { paradas: ids })]);
+  const [pos, avisos, mc] = await Promise.all([posiciones().catch(() => null), alertasDe(rd, { paradas: ids }), contexto().catch(() => null)]);
   const ahora = Date.now() / 1000;
   const feed = pos ? feedDe(pos.ts) : { asOf: iso(ahora), live: false };
   const patrones = rd.porParada.get(i) ?? [];
@@ -156,13 +157,15 @@ export async function stopDetail(stopId: string): Promise<StopDetail | null> {
         if (!u) continue;
         const j = u.patron.s.findIndex((s, x) => x > u.k && objetivo.has(s));
         if (j < 0) continue;
-        const en = v.ts + faltan(u, j) - ahora;
+        // Con el modelo: los tiempos de cada tramo a esta hora (con la hora de salida aproximada del bus).
+        const t = mc ? tiempos(mc.m, mc.ctx, rd, u.patron, mc.ctx.hora - u.patron.t[u.k] / 3600) : u.patron.t;
+        const en = v.ts + faltan(u, j, t) - ahora;
         if (en < -90 || en > 90 * 60) continue;
         const rr = ref(rd, r);
         conVivo.add(r);
         llegadas.push({
           routeId: rr.id, code: rr.code, aliases: rr.aliases, name: rr.name, system: rr.system,
-          minutes: Math.max(0, Math.round(en / 60)), at: iso(ahora + Math.max(0, en)), basis: "estimated", delaySeconds: null,
+          minutes: Math.max(0, Math.floor(en / 60)), at: iso(ahora + Math.max(0, en)), basis: "estimated", delaySeconds: null,
           vehicle: v.etiqueta || null, plate: v.placa || null, _s: en,
         });
       }
@@ -180,7 +183,7 @@ export async function stopDetail(stopId: string): Promise<StopDetail | null> {
       const en = h - seg;
       llegadas.push({
         routeId: rr.id, code: rr.code, aliases: rr.aliases, name: rr.name, system: rr.system,
-        minutes: Math.max(0, Math.round(en / 60)), at: iso(ahora + en), basis: "scheduled", delaySeconds: null, vehicle: null, plate: null, _s: en,
+        minutes: Math.max(0, Math.floor(en / 60)), at: iso(ahora + en), basis: "scheduled", delaySeconds: null, vehicle: null, plate: null, _s: en,
       });
     }
   }
@@ -277,7 +280,7 @@ const enMarcha = (b: LiveBus) => b.kmh != null && b.kmh >= 1.5 && MIXTO.has(b.sy
 const nivel = (kmh: number): TrafficLevel => (kmh >= 15 ? "fluido" : kmh >= 8 ? "moderado" : "lento");
 const mediana = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : null; };
 
-function vivoDe(rd: Red, v: Vehiculo): LiveBus | null {
+function vivoDe(rd: Red, v: Vehiculo, mc: { m: Modelo; ctx: Contexto } | null = null): LiveBus | null {
   const ri = rd.rutaIdx.get(v.rutaId);
   if (ri === undefined) return null;
   const r = ref(rd, ri);
@@ -292,7 +295,9 @@ function vivoDe(rd: Red, v: Vehiculo): LiveBus | null {
     const a = enVia(u.patron, m.desde[1], m.desde[0]), b = enVia(u.patron, v.lat, v.lon);
     if (a && b) trail = tramoEntre(u.patron, a, b)?.map(([x, y]) => [round5(x), round5(y)] as [number, number]) ?? null;
   }
-  return { ...aBus(rd, v, u), routeId: v.rutaId, code: r.code, system: r.system, kmh: fresca?.kmh ?? null, from: fresca?.desde ?? null, trail };
+  // Ritmo que el modelo espera en el tramo en que va: la app lo usa para mover el bus mientras llega el próximo reporte.
+  const expectedKmh = mc && u ? ritmo(mc.m, mc.ctx, rd, u.patron, u.k) : null;
+  return { ...aBus(rd, v, u), routeId: v.rutaId, code: r.code, system: r.system, kmh: fresca?.kmh ?? null, from: fresca?.desde ?? null, trail, expectedKmh };
 }
 
 /** El paradero visible más cercano a un punto, para nombrar una zona. */
@@ -329,14 +334,14 @@ function celdas(rd: Red, buses: LiveBus[], conNombre: (c: { lat: number; lon: nu
 
 /** Todos los buses en vía en un radio, con su velocidad y cómo va el tráfico ahí. */
 export async function vehicles(lat: number, lon: number, radio: number): Promise<Vehicles> {
-  const [rd, pos] = await Promise.all([red(), posiciones()]);
+  const [rd, pos, mc] = await Promise.all([red(), posiciones(), contexto().catch(() => null)]);
   const ahora = Date.now() / 1000;
   const cerca: [number, LiveBus][] = [];
   for (const v of pos.vehiculos) {
     if (ahora - v.ts > VIEJO_S) continue;
     const d = metros(lat, lon, v.lat, v.lon);
     if (d > radio) continue;
-    const b = vivoDe(rd, v);
+    const b = vivoDe(rd, v, mc);
     if (b) cerca.push([d, b]);
   }
   cerca.sort((a, b) => a[0] - b[0]);
