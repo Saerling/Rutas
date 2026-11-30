@@ -5,16 +5,14 @@ name: Historial (modelo de tiempos)
 # Sin cola: si dos turnos se cruzan, los pasos repetidos se descartan al entrenar.
 on:
   schedule:
-    - cron: "0 9 * * *"   # 4:00 a. m. en Bogotá
-    - cron: "0 15 * * *"  # 10:00 a. m.
-    - cron: "0 21 * * *"  # 4:00 p. m.
-    - cron: "0 3 * * *"   # 10:00 p. m.
+    - cron: "0 9 * * *"   # 4:00 a. m. en Bogotá: respaldo, por si la cadena de turnos se corta
   workflow_dispatch:
     inputs:
       minutos: { description: "Minutos de recolección", default: "350" }
 
 permissions:
   contents: write
+  actions: write
 
 
 jobs:
@@ -31,3 +29,8 @@ jobs:
         run: |
           gh release view historial >/dev/null 2>&1 || gh release create historial --title "Historial de pasos (datos)" --notes "Pasos de cada bus por cada parada, del GPS abierto de TransMilenio. Con esto se entrena el modelo de tiempos; no es una versión de la app." --latest=false --prerelease
           python3 scripts/ml/recolectar.py pasos "${{ inputs.minutos || '350' }}" --subir
+      - name: Seguir juntando (encadena el siguiente turno)
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        # Los cron de GitHub a veces no se disparan: al terminar, cada turno lanza el siguiente para no dejar huecos.
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/historial.yml/dispatches" -f ref=main -f "inputs[minutos]=350"

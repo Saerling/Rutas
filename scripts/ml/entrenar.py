@@ -235,6 +235,10 @@ def main():
     with gzip.open(a.salida, "wt") as f:
         json.dump(salida, f, separators=(",", ":"))
     json.dump(met, open(a.metricas, "w"))
+    with open("notas.txt", "w") as f:
+        f.write(f"Modelo de tiempos entrenado con {met['tramos']:,} tramos de {met['dias']} días. Error medio por tramo: "
+                f"horario {met['mae_horario_s']} s → modelo {met['mae_modelo_s']} s ({met['mejora_pct']} % mejor). "
+                "Lo usa el servidor de Rutas; no es una versión de la app.".replace(",", "."))
     print(f"modelo: {len(arboles)} árboles, {len(salida['te']['tramo'])} tramos conocidos", file=sys.stderr)
 
 

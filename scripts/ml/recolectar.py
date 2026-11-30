@@ -48,6 +48,11 @@ def cerrar(nombre, f, subir):
     if subir:
         r = subprocess.run(["gh", "release", "upload", "historial", nombre, "--clobber"], capture_output=True, text=True)
         print("subido" if r.returncode == 0 else f"no se pudo subir: {r.stderr.strip()}", nombre, file=sys.stderr)
+        hora_bogota = (time.gmtime().tm_hour - 5) % 24
+        repo = os.environ.get("GITHUB_REPOSITORY")
+        if r.returncode == 0 and repo and 5 <= hora_bogota <= 23:
+            # Entrena con lo recién subido. Los cron de GitHub a veces no se disparan; así va cada hora seguro.
+            subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/actions/workflows/modelo.yml/dispatches", "-f", "ref=main"], capture_output=True)
 
 
 def main(carpeta, minutos, subir=False):

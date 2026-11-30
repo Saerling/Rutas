@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 # Si un entrenamiento aún no termina, el siguiente espera (no se pisan al publicar).
 concurrency: { group: modelo, cancel-in-progress: false }
@@ -47,7 +48,7 @@ jobs:
       - name: Publicar (solo si mejora al horario)
         run: |
           [ -f modelo.json.gz ] && [ "$(python3 -c 'import json;print(json.load(open("metricas.json"))["publicar"])')" = "True" ] || { echo "No se publica."; exit 0; }
-          notas=$(python3 -c 'import json;m=json.load(open("metricas.json"));print(f"Modelo de tiempos entrenado con {m[\"tramos\"]:,} tramos de {m[\"dias\"]} días. Error medio por tramo: horario {m[\"mae_horario_s\"]} s → modelo {m[\"mae_modelo_s\"]} s ({m[\"mejora_pct\"]} % mejor). Lo usa el servidor de Rutas; no es una versión de la app.")')
+          notas=$(cat notas.txt)
           gh release view modelo >/dev/null 2>&1 || gh release create modelo --title "Modelo de tiempos (datos)" --notes "$notas" --latest=false --prerelease
           gh release edit modelo --notes "$notas"
           gh release upload modelo modelo.json.gz metricas.json --clobber
