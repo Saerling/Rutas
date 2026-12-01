@@ -527,10 +527,13 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit) {
                     PasoViaje(it.legs[i], if (actual) guia else null, hecho = guiando && ((guia.tramoActual ?: -1) > i || guia is Guia.Llegaste), Modifier.revelar("paso" + it.id + i, i * 40), transbordo)
                 }
                 item("fin") {
-                    Row(Modifier.padding(horizontal = Margen, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(64.dp), Alignment.Center) { Icon(Icons.Rounded.Flag, null, tint = LectorColors.Text) }
-                        Spacer(Modifier.width(10.dp))
-                        Text("Llegas a ${it.legs.last().to.name}", style = LectorType.Section, color = LectorColors.Text)
+                    Row(Modifier.padding(start = Margen - 4.dp, end = Margen, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(48.dp), Alignment.CenterEnd) { Text(hora(it.end), style = LectorType.Label.copy(fontWeight = FontWeight.Medium), color = LectorColors.Muted) }
+                        Box(Modifier.width(44.dp), Alignment.Center) {
+                            Box(Modifier.size(32.dp).clip(CircleShape).background(LectorColors.Text), Alignment.Center) { Icon(Icons.Rounded.Flag, null, tint = LectorColors.Bg, modifier = Modifier.size(17.dp)) }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text("Llegas a ${it.legs.last().to.name}", style = LectorType.Section.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text)
                     }
                 }
             },
@@ -790,82 +793,123 @@ private fun anguloGiro(t: String) = when (t) {
     else -> 0f
 }
 
+/**
+ * Un paso del viaje como línea de tiempo (agenda tipo «Structured»): la hora a la izquierda, un nodo redondo con su
+ * ícono sobre el riel, lo que dura encima de la tarjeta y la tarjeta del paso. El paso en curso va invertido (oscuro en
+ * tema claro) con su tramo del riel grueso; lo ya hecho se tacha y se apaga. Paradas e indicaciones se pliegan con su
+ * contador, como las subtareas.
+ */
 @Composable
 private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, transbordo: Boolean = false) {
     val actual = guia != null
-    val color = if (l.mode == "transit") colorSistema(l.system) else LectorColors.Muted
+    val bus = l.mode == "transit"
+    val color = if (bus) colorSistema(l.system) else LectorColors.Muted
+    val fondo = if (actual) LectorColors.Text else LectorColors.Card
+    val tinta = if (actual) LectorColors.Bg else LectorColors.Text
+    val tenue = if (actual) LectorColors.Bg.copy(alpha = 0.7f) else LectorColors.Muted
+    val tachado = if (hecho) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
     var abierto by remember { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth().padding(horizontal = Margen, vertical = 8.dp).height(IntrinsicSize.Min).alpha(if (hecho) 0.45f else 1f)) {
-        // Columna de la línea de tiempo: la hora del paso, su ícono y la línea (continua y gruesa en bus, punteada a pie).
-        Column(Modifier.width(64.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(hora(l.start), style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = if (actual) LectorColors.Text else LectorColors.Muted, maxLines = 1)
-            Spacer(Modifier.height(4.dp))
-            if (hecho) Icon(Icons.Rounded.CheckCircle, "Hecho", tint = color, modifier = Modifier.size(22.dp))
-            else if (l.mode == "transit") Insignia(codigoVisible(l.code, l.headsign), l.system)
-            else if (transbordo) Icon(Icons.Rounded.SwapHoriz, "Transbordo", tint = LectorColors.Text)
-            else Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, "A pie", tint = LectorColors.Muted)
-            Spacer(Modifier.height(6.dp))
-            if (l.mode == "transit") Box(Modifier.width(6.dp).weight(1f).clip(SuaveShape(3.dp)).background(color))
-            else androidx.compose.foundation.Canvas(Modifier.width(6.dp).weight(1f)) {
-                var y = 2.dp.toPx()
-                while (y < size.height) { drawCircle(color.copy(alpha = 0.6f), 2.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width / 2, y)); y += 8.dp.toPx() }
+    Row(modifier.fillMaxWidth().padding(start = Margen - 4.dp, end = Margen).height(IntrinsicSize.Min).alpha(if (hecho) 0.5f else 1f)) {
+        // Hora del paso, alineada con el nodo.
+        Box(Modifier.width(48.dp).padding(top = 30.dp), Alignment.TopEnd) {
+            Text(hora(l.start), style = LectorType.Label.copy(fontWeight = if (actual) FontWeight.Bold else FontWeight.Medium),
+                color = if (actual) LectorColors.Text else LectorColors.Muted, maxLines = 1)
+        }
+        // Riel: hilo fino; el tramo en curso, grueso y del color del bus.
+        Box(Modifier.width(44.dp).fillMaxHeight(), Alignment.TopCenter) {
+            val grueso = actual
+            Box(Modifier.padding(top = 26.dp).width(if (grueso) 4.dp else 2.dp).fillMaxHeight().clip(SuaveShape(2.dp))
+                .background(if (grueso) (if (bus) color else LectorColors.Text) else LectorColors.PillFill))
+            Box(Modifier.padding(top = 22.dp).size(32.dp).clip(CircleShape)
+                .background(if (actual) LectorColors.Text else if (hecho) color else LectorColors.Card)
+                .then(if (actual || hecho) Modifier else Modifier.border(1.dp, LectorColors.PillFill, CircleShape)), Alignment.Center) {
+                val ic = when {
+                    hecho -> Icons.Rounded.Check
+                    bus -> Icons.Rounded.DirectionsBus
+                    transbordo -> Icons.Rounded.SwapHoriz
+                    else -> Icons.AutoMirrored.Rounded.DirectionsWalk
+                }
+                Icon(ic, if (hecho) "Hecho" else if (bus) "Bus" else if (transbordo) "Transbordo" else "A pie",
+                    tint = if (actual) LectorColors.Bg else if (hecho) Color.White else if (bus) color else LectorColors.Text, modifier = Modifier.size(17.dp))
             }
         }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f).clip(SuaveShape(18.dp))
-            .background(if (actual) LectorColors.CardHigh else if (transbordo) LectorColors.PillFill.copy(alpha = 0.6f) else Color.Transparent)
-            .then(if (actual) Modifier.border(1.5.dp, color.copy(alpha = 0.7f), SuaveShape(18.dp)) else Modifier)
-            .padding(if (actual || transbordo) 10.dp else 0.dp).animateContentSize()) {
-            if (actual) Text("AHORA", style = LectorType.Label.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 2.dp))
-            if (l.mode == "transit") {
-                val destino = destinoVisible(l)
-                Text("Toma el ${codigoVisible(l.code, l.headsign)}${destino?.let { " hacia $it" } ?: ""}", style = LectorType.Section, color = LectorColors.Text)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    if (l.live) { PuntoVivo(7.dp); Spacer(Modifier.width(6.dp)) }
-                    Text("En ${l.from.name} · ${hora(l.start)} · ${if (l.live) "en vivo" else "según horario"}", style = LectorType.Label, color = LectorColors.Muted)
+        Spacer(Modifier.width(6.dp))
+        Column(Modifier.weight(1f).padding(bottom = 10.dp)) {
+            // Lo que dura, encima de la tarjeta (el «⏱ 1 hour» del screen).
+            Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Schedule, null, tint = LectorColors.Muted, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
+                val extra = if (bus) "${l.stops.size + 1} paradas" else "${(l.metres ?: 0.0).toInt()} m"
+                Text("${duracion(l.minutes)} · $extra", style = LectorType.Label, color = LectorColors.Muted, maxLines = 1)
+            }
+            Spacer(Modifier.height(4.dp))
+            Column(Modifier.fillMaxWidth().clip(SuaveShape(22.dp)).background(fondo)
+                .then(if (actual) Modifier else Modifier.border(1.dp, LectorColors.GlassBorder, SuaveShape(22.dp)))
+                .padding(horizontal = 16.dp, vertical = 14.dp).animateContentSize()) {
+                if (actual) Text("AHORA", style = LectorType.Label.copy(fontWeight = FontWeight.Bold), color = if (bus) color else tenue, modifier = Modifier.padding(bottom = 2.dp))
+                val titulo = when {
+                    bus -> "Toma el ${codigoVisible(l.code, l.headsign)}"
+                    transbordo -> "Transbordo en ${l.from.name}"
+                    else -> "Camina hasta ${l.to.name}"
                 }
-                if (guia is Guia.EnBus || guia is Guia.EnParada) {
-                    // Mientras vas en este bus: parada a parada, con lo recorrido, dónde estás y lo que falta.
-                    LineaParadas(l, guia, color)
-                } else {
-                    Row(Modifier.padding(top = 6.dp).clip(SuaveShape(10.dp)).pressable { abierto = !abierto }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${l.stops.size + 1} paradas · ${duracion(l.minutes)}", style = LectorType.Label, color = LectorColors.Text)
-                        Icon(if (abierto) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (abierto) "Ocultar paradas" else "Ver paradas", tint = LectorColors.Muted, modifier = Modifier.size(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(titulo, style = LectorType.Section.copy(fontWeight = FontWeight.Bold, textDecoration = tachado), color = tinta, modifier = Modifier.weight(1f, fill = false))
+                    if (bus) { Spacer(Modifier.width(8.dp)); Insignia(codigoVisible(l.code, l.headsign), l.system) }
+                }
+                if (bus) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
+                        if (l.live) { PuntoVivo(7.dp); Spacer(Modifier.width(6.dp)) }
+                        Text("${destinoVisible(l)?.let { "Hacia $it · " } ?: ""}en ${l.from.name} · ${if (l.live) "en vivo" else "según horario"}",
+                            style = LectorType.Label, color = tenue)
                     }
-                    AnimatedVisibility(abierto) {
+                } else if (transbordo) {
+                    Text("Camina hasta ${l.to.name}", style = LectorType.Label, color = tenue, modifier = Modifier.padding(top = 3.dp))
+                }
+                if (bus && (guia is Guia.EnBus || guia is Guia.EnParada)) LineaParadas(l, guia, color, tinta, tenue, fondo)
+                else {
+                    val pasos = if (bus) emptyList() else l.pasosLimpios()
+                    val cuantos = if (bus) l.stops.size else pasos.size
+                    if (cuantos > 0 && !(actual && !bus)) Row(Modifier.padding(top = 8.dp).clip(SuaveShape(10.dp)).pressable { abierto = !abierto }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        val giro by animateFloatAsState(if (abierto) 90f else 0f, label = "chevron")
+                        Icon(Icons.Rounded.ChevronRight, if (abierto) "Ocultar" else "Ver", tint = tinta, modifier = Modifier.size(18.dp).rotate(giro))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (bus) "Paradas" else "Indicaciones", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = tinta)
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.clip(CircleShape).background(if (actual) LectorColors.Bg.copy(alpha = 0.18f) else LectorColors.PillFill).padding(horizontal = 8.dp, vertical = 1.dp)) {
+                            Text("$cuantos", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = tinta)
+                        }
+                    }
+                    AnimatedVisibility(abierto || (actual && !bus)) {
                         Column(Modifier.padding(top = 4.dp)) {
-                            l.stops.forEach { p ->
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                                    Box(Modifier.size(8.dp).clip(SuaveShape(4.dp)).border(2.dp, color, SuaveShape(4.dp)))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(p.name, style = LectorType.Label, color = LectorColors.Muted, maxLines = 2)
-                                    p.at?.let { Spacer(Modifier.weight(1f)); Text(hora(it), style = LectorType.Label, color = LectorColors.Muted) }
+                            if (bus) l.stops.forEach { p ->
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                                    Box(Modifier.size(10.dp).clip(CircleShape).border(2.dp, color, CircleShape))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(p.name, style = LectorType.Label, color = tinta, maxLines = 2, modifier = Modifier.weight(1f))
+                                    p.at?.let { Text(hora(it), style = LectorType.Label, color = tenue) }
+                                }
+                            } else {
+                                val ahora = (guia as? Guia.Caminando)?.paso ?: -2
+                                pasos.forEachIndexed { j, s ->
+                                    val g = GIROS_GUIA[s.turn] ?: "Sigue derecho"
+                                    val estePaso = j == ahora
+                                    val pasado = actual && ((ahora >= 0 && j < ahora - 1) || (ahora == -1 && j < pasos.lastIndex))
+                                    Row(Modifier.padding(vertical = 3.dp).alpha(if (pasado) 0.5f else 1f), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(20.dp).clip(SuaveShape(6.dp)).background(if (estePaso) tinta else Color.Transparent)
+                                            .border(1.5.dp, tinta.copy(alpha = if (estePaso) 1f else 0.5f), SuaveShape(6.dp)), Alignment.Center) {
+                                            Icon(Icons.Rounded.ArrowUpward, null, tint = if (estePaso) fondo else tinta, modifier = Modifier.size(13.dp).rotate(anguloGiro(s.turn)))
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(if (s.street.isNotBlank()) "$g por ${s.street} · ${s.metres} m" else "$g · ${s.metres} m",
+                                            style = LectorType.Label.copy(fontWeight = if (estePaso) FontWeight.SemiBold else FontWeight.Normal,
+                                                textDecoration = if (pasado) androidx.compose.ui.text.style.TextDecoration.LineThrough else null), color = tinta)
+                                    }
                                 }
                             }
                         }
                     }
-                    Text("Bájate en ${l.to.name}", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, modifier = Modifier.padding(top = 6.dp))
-                }
-            } else if (transbordo) {
-                Text("Transbordo en ${l.from.name}", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text)
-                Text("Camina ${duracion(l.minutes)} (${(l.metres ?: 0.0).toInt()} m) hasta ${l.to.name}", style = LectorType.Label, color = LectorColors.Muted)
-            } else {
-                Text("Camina hasta ${l.to.name}", style = LectorType.Section, color = LectorColors.Text)
-                Text("${duracion(l.minutes)} · ${(l.metres ?: 0.0).toInt()} m", style = LectorType.Label, color = LectorColors.Muted)
-                val pasos = l.pasosLimpios()
-                val ahora = (guia as? Guia.Caminando)?.paso ?: -2
-                (if (actual) pasos else pasos.take(5)).forEachIndexed { j, s ->
-                    val giro = GIROS_GUIA[s.turn] ?: "Sigue derecho"
-                    val estePaso = j == ahora
-                    val pasado = actual && ((ahora >= 0 && j < ahora - 1) || (ahora == -1 && j < pasos.lastIndex))
-                    Row(Modifier.padding(top = 3.dp).alpha(if (pasado) 0.45f else 1f), verticalAlignment = Alignment.CenterVertically) {
-                        if (actual) {
-                            Icon(Icons.Rounded.ArrowUpward, null, tint = if (estePaso) MaterialTheme.colorScheme.primary else LectorColors.Muted, modifier = Modifier.size(14.dp).rotate(anguloGiro(s.turn)))
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(if (s.street.isNotBlank()) "$giro por ${s.street} · ${s.metres} m" else "$giro · ${s.metres} m",
-                            style = LectorType.Label.copy(fontWeight = if (estePaso) FontWeight.SemiBold else FontWeight.Normal), color = if (estePaso) LectorColors.Text else LectorColors.Muted)
-                    }
+                    if (bus) Text("Bájate en ${l.to.name}", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold, textDecoration = tachado), color = tinta, modifier = Modifier.padding(top = 8.dp))
                 }
             }
         }
@@ -877,13 +921,13 @@ private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, t
  * con el punto en vivo y las que faltan hasta la de bajarte.
  */
 @Composable
-private fun LineaParadas(l: Leg, guia: Guia, color: Color) {
+private fun LineaParadas(l: Leg, guia: Guia, color: Color, tinta: Color = LectorColors.Text, tenue: Color = LectorColors.Muted, fondo: Color = LectorColors.Card) {
     val ps = l.paradas()
     val ultima = (guia as? Guia.EnBus)?.ultima ?: 0
     val enParada = (guia as? Guia.EnBus)?.enParada ?: true
     val desde = (ultima - 1).coerceAtLeast(0)
     Column(Modifier.padding(top = 8.dp)) {
-        if (desde > 0) Text("✓ $desde parada${if (desde > 1) "s" else ""} recorrida${if (desde > 1) "s" else ""}", style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.padding(start = 26.dp, bottom = 2.dp))
+        if (desde > 0) Text("✓ $desde parada${if (desde > 1) "s" else ""} recorrida${if (desde > 1) "s" else ""}", style = LectorType.Label, color = tenue, modifier = Modifier.padding(start = 26.dp, bottom = 2.dp))
         for (k in desde..ps.lastIndex) {
             val pasada = k < ultima || (k == ultima && !enParada)
             val aqui = k == ultima && enParada
@@ -894,12 +938,12 @@ private fun LineaParadas(l: Leg, guia: Guia, color: Color) {
                     // El hilo de la línea: lleno lo recorrido, tenue lo que falta.
                     Box(Modifier.width(3.dp).fillMaxHeight().background(color.copy(alpha = if (pasada) 1f else 0.3f)))
                     if (aqui || siguiente) PuntoVivo(10.dp)
-                    else Box(Modifier.size(if (destino) 12.dp else 9.dp).clip(CircleShape).background(if (pasada) color else LectorColors.Card).border(2.dp, color, CircleShape))
+                    else Box(Modifier.size(if (destino) 12.dp else 9.dp).clip(CircleShape).background(if (pasada) color else fondo).border(2.dp, color, CircleShape))
                 }
                 Spacer(Modifier.width(6.dp))
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text(ps[k].name, style = LectorType.Label.copy(fontWeight = if (aqui || siguiente || destino) FontWeight.SemiBold else FontWeight.Normal),
-                        color = if (pasada) LectorColors.Muted else LectorColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        color = if (pasada) tenue else tinta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val nota = when {
                         aqui && destino -> "Bájate aquí"
                         aqui && k == 0 -> "Esperas el bus aquí"
@@ -909,9 +953,9 @@ private fun LineaParadas(l: Leg, guia: Guia, color: Color) {
                         destino -> "Te bajas aquí"
                         else -> null
                     }
-                    if (nota != null) Text(nota, style = LectorType.Label, color = MaterialTheme.colorScheme.primary)
+                    if (nota != null) Text(nota, style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = tinta)
                 }
-                ps[k].at?.let { a -> if (!pasada) Text(hora(a), style = LectorType.Label, color = LectorColors.Muted) }
+                ps[k].at?.let { a -> if (!pasada) Text(hora(a), style = LectorType.Label, color = tenue) }
             }
         }
     }
