@@ -3,6 +3,7 @@ import { z } from "zod";
 import { decodePolyline, guessSystem, totalWalk, type Itinerary, type Leg, type Place, type PlanResult } from "@/transit/plan";
 
 import { cached, CromaError } from "./croma";
+import { leerDireccion, ubicarDireccion } from "./direcciones";
 
 /**
  * Trip planning and place search come from Transitous (MOTIS over the open GTFS of TransMilenio and SITP), a free community service.
@@ -152,13 +153,18 @@ export function plan(input: PlanInput): Promise<PlanResult> {
 }
 
 const placeCache = cached<Place[]>(10 * 60_000);
+// Catastro aparte: si cae, su error no se cachea y la búsqueda normal sigue.
+const direccionCache = cached<Place | null>(60 * 60_000);
 
 /** Places in and around Bogotá that match what the rider typed, nearest to them first. */
 export function places(text: string, near: { lat: number; lon: number }): Promise<Place[]> {
   const params = { text, place: `${near.lat},${near.lon}`, placeBias: "5", language: "es" };
-  return placeCache(JSON.stringify(params), async () => {
+  // Una dirección de Bogotá («Calle 74B #112-15») se ubica con las placas oficiales de Catastro, que Transitous no entiende.
+  const dir = leerDireccion(text);
+  const exacta = dir ? direccionCache(dir.nombre, () => ubicarDireccion(dir)).catch(() => null) : Promise.resolve(null);
+  const lugares = placeCache(JSON.stringify(params), async () => {
     const found = await motis("/api/v1/geocode", params, z.array(match));
-    return found.slice(0, 12).map((m) => {
+    return found.slice(0, 12).map((m): Place => {
       // The neighbourhood or locality says more to a rider than "Bogotá"; the city is the fallback.
       const areas = [...(m.areas ?? [])].sort((a, b) => b.adminLevel - a.adminLevel);
       const named = (a: { name: string }) => !/^UPZs /.test(a.name);
@@ -175,4 +181,7 @@ export function places(text: string, near: { lat: number; lon: number }): Promis
       };
     });
   });
+  return Promise.all([exacta, lugares.catch((e: unknown) => { if (dir) return []; throw e; })]).then(([e, l]) =>
+    e ? [e, ...l.slice(0, 11)] : l,
+  );
 }
