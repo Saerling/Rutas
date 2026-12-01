@@ -122,10 +122,12 @@ def construir(sis):
     bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, 0)); piso = bpy.context.active_object
     piso.is_shadow_catcher = True
     # luz: sol suave desde arriba a la izquierda + cielo neutro
-    bpy.ops.object.light_add(type="SUN", rotation=(math.radians(35), math.radians(-25), math.radians(20)))
-    sol = bpy.context.active_object; sol.data.energy = 3.2; sol.data.angle = math.radians(12)
+    bpy.ops.object.light_add(type="SUN", rotation=(math.radians(18), math.radians(-22), math.radians(30)))
+    sol = bpy.context.active_object; sol.data.energy = 2.4; sol.data.angle = math.radians(8)
+    # luz de borde por detrás: separa el techo y los costados (más volumen)
+    bpy.ops.object.light_add(type="SUN", rotation=(math.radians(-55), math.radians(30), 0)); borde = bpy.context.active_object; borde.data.energy = 0.6; borde.data.use_shadow = False
     w = bpy.data.worlds.new("w"); bpy.context.scene.world = w; w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs[0].default_value = (0.9, 0.92, 0.95, 1); w.node_tree.nodes["Background"].inputs[1].default_value = 0.9
+    w.node_tree.nodes["Background"].inputs[0].default_value = (0.9, 0.92, 0.95, 1); w.node_tree.nodes["Background"].inputs[1].default_value = 0.22
     # cámara ortográfica a 50° de inclinación, mirando al norte
     bpy.ops.object.camera_add(location=(0, -40 * math.sin(math.radians(PITCH)), 40 * math.cos(math.radians(PITCH))),
                               rotation=(math.radians(PITCH), 0, 0))
