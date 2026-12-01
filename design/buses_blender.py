@@ -13,6 +13,7 @@ import bpy
 AQUI = os.path.dirname(os.path.abspath(__file__))
 TURNS = 32
 PITCH = 50  # grados de inclinación del mapa
+ARRIBA = False  # se pone en True para los dibujos vistos desde arriba
 PXM = 10    # px por metro en los dibujos de la app (a 2x)
 
 # color, largo (m), forma  — colores de los sistemas de TransMilenio
@@ -89,6 +90,10 @@ def seccion(y0, y1, mats, padre, frente=False, atras=False):
         caja("letrero", (0, y1 - 0.01, 2.78), (W - 0.6, 0.08, 0.22), mats["letrero"], 0.02, padre)
         for sx in (1, -1): caja("faro", (sx * 0.9, y1 + 0.01, 0.82), (0.42, 0.06, 0.18), mats["faro"], 0.03, padre)
         for sx in (1, -1): caja("espejo", (sx * (W / 2 + 0.18), y1 - 0.25, 2.3), (0.08, 0.12, 0.45), mats["oscuro"], 0.02, padre)
+    if frente and ARRIBA:  # visto desde arriba: el parabrisas curvo se asoma al techo, como en Uber
+        caja("parabrisas_techo", (0, y1 - 0.55, H - 0.04), (W - 0.45, 0.8, 0.1), mats["vidrio"], 0.04, padre)
+    if atras and ARRIBA:
+        caja("luneta_techo", (0, y0 + 0.35, H - 0.04), (W - 0.7, 0.35, 0.1), mats["vidrio"], 0.03, padre)
     if atras:
         caja("luneta", (0, y0 + 0.02, 2.0), (W - 0.6, 0.1, 0.8), mats["vidrio"], 0.06, padre)
         for sx in (1, -1): caja("stop", (sx * 0.95, y0 - 0.01, 0.95), (0.3, 0.06, 0.4), mats["stop"], 0.03, padre)
@@ -178,6 +183,7 @@ if __name__ == "__main__":
                 im = Image.open(f"{tmp}/{s}_{g}.png"); hoja.alpha_composite(im, (j * 320, i * 320))
         hoja.save(os.path.join(AQUI, "buses_preview.png"))
     elif modo == "arriba":
+        ARRIBA = True
         # Vista desde arriba (mapa sin inclinar): res/drawable-nodpi/bus_<sistema>.png a 3x, el frente hacia arriba.
         out = os.path.join(AQUI, "..", "app-android", "app", "src", "main", "res", "drawable-nodpi")
         PX3 = 12  # px por metro a 3x

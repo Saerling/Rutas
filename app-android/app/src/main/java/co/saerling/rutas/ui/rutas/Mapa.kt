@@ -43,6 +43,9 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
+/** Desde esta inclinación (grados) los buses se dibujan de lado. */
+private const val INCLINADO = 12.0
+
 /** Mapas de CARTO sobre OpenStreetMap: los mismos que guarda la descarga sin conexión. */
 object EstilosMapa {
     const val CLARO = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
@@ -370,10 +373,9 @@ fun Mapa(
             }
             if (cuadro.isEmpty() && vacio) { kotlinx.coroutines.delay(300); continue }
             vacio = cuadro.isEmpty()
-            // Cada bus usa el dibujo de lado que toca según hacia dónde va y cómo miras el mapa (bearing de la cámara).
+            // Con el mapa inclinado, cada bus usa el dibujo de lado que toca según hacia dónde va y cómo miras el mapa.
             val camara = mapa?.cameraPosition
-            // Siempre el bus en 3D (de lado, a 50°), también con el mapa plano: visto desde arriba se sentía plano.
-            val inclinado = true
+            val inclinado = (camara?.tilt ?: 0.0) > INCLINADO
             if (inclinado != deLado) {
                 deLado = inclinado
                 s.getLayer("buses")?.setProperties(iconRotationAlignment(if (inclinado) "viewport" else "map"), iconPitchAlignment(if (inclinado) "viewport" else "map"))
