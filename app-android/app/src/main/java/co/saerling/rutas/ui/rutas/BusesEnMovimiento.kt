@@ -291,7 +291,7 @@ class BusesEnMovimiento {
 
         /**
          * El dibujo de lado (mapa inclinado), como Paradero: 32 giros por sistema, renderizados en 3D con la cámara a 50°
-         * (design/buses3d.py). [relativo] es el rumbo del bus menos el del mapa.
+         * (design/buses_blender.py). [relativo] es el rumbo del bus menos el del mapa.
          */
         fun iconoLado(sistema: String?, relativo: Double): String {
             val s = if (sistema != null && sistema in SISTEMAS) sistema else "other"
