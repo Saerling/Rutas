@@ -113,22 +113,52 @@ fun Tarjeta(
     )
 }
 
-/** Título de sección (como los de Mochy: 13 sp, gris, en mayúsculas pequeñas). */
+/** Título de sección como en Paradero: Geist Mono en mayúsculas espaciadas, gris. */
 @Composable
 fun Seccion(texto: String, modifier: Modifier = Modifier) {
-    Text(texto.uppercase(), style = LectorType.Label.copy(letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold), color = LectorColors.Muted,
+    Text(texto.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted,
         modifier = modifier.padding(horizontal = Margen).padding(top = 22.dp, bottom = 10.dp))
 }
 
-/** El código de una ruta en su color: rojo troncal, azul zonal, verde alimentador… */
+/**
+ * El código de una ruta como en Paradero: Geist Mono, borde fino y la marca de su sistema delante (cuadrado troncal,
+ * círculo zonal, rombo alimentador, barra TransMiCable), así se lee también sin color. [solida]: sobre tinta, para el
+ * código principal de una pantalla.
+ */
 @Composable
-fun Insignia(codigo: String, sistema: String?, grande: Boolean = false) {
-    val color = colorSistema(sistema)
-    Box(
-        Modifier.clip(SuaveShape(if (grande) 10.dp else 8.dp)).background(color)
-            .padding(horizontal = if (grande) 10.dp else 7.dp, vertical = if (grande) 5.dp else 3.dp),
+fun Insignia(codigo: String, sistema: String?, grande: Boolean = false, solida: Boolean = grande) {
+    val forma = SuaveShape(if (grande) 10.dp else 8.dp)
+    val tinta = if (solida) LectorColors.Bg else LectorColors.Text
+    Row(
+        Modifier.clip(forma)
+            .then(if (solida) Modifier.background(LectorColors.Text) else Modifier.border(1.dp, LectorColors.Muted.copy(alpha = 0.35f), forma))
+            .padding(horizontal = if (grande) 11.dp else 8.dp, vertical = if (grande) 5.dp else 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(codigo, color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (grande) 17.sp else 13.sp, maxLines = 1)
+        MarcaSistema(sistema, if (grande) 8.dp else 6.dp)
+        Spacer(Modifier.width(if (grande) 7.dp else 5.dp))
+        Text(codigo, color = tinta, fontFamily = co.saerling.rutas.GeistMono, fontWeight = FontWeight.Medium,
+            fontSize = if (grande) 18.sp else 13.sp, lineHeight = if (grande) 22.sp else 16.sp, maxLines = 1)
+    }
+}
+
+/** La marca de cada parte del sistema (Paradero, route-badge.tsx): forma además de color. */
+@Composable
+fun MarcaSistema(sistema: String?, d: Dp) {
+    val color = colorSistema(sistema)
+    val ancho = if (sistema == "transmicable") d * 1.6f else d
+    androidx.compose.foundation.Canvas(Modifier.size(ancho, d)) {
+        val w = size.width; val h = size.height
+        when (sistema) {
+            "troncal", "dual" -> drawRoundRect(color, cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+            "zonal_urbano", "zonal_complementario", "zonal_especial" -> drawCircle(color, h / 2)
+            "alimentador" -> {
+                val c = androidx.compose.ui.geometry.Offset(w / 2, h / 2); val r = h * 0.5f
+                drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(c.x, c.y - r); lineTo(c.x + r, c.y); lineTo(c.x, c.y + r); lineTo(c.x - r, c.y); close() }, color)
+            }
+            "transmicable" -> drawRoundRect(color, topLeft = androidx.compose.ui.geometry.Offset(0f, h * 0.2f), size = androidx.compose.ui.geometry.Size(w, h * 0.6f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h))
+            else -> drawCircle(color, h / 2 - 1.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx()))
+        }
     }
 }
 

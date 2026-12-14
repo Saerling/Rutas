@@ -47,6 +47,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import co.saerling.rutas.ui.CristalApp
 import co.saerling.rutas.ui.FondoCristal
 import co.saerling.rutas.ui.LectorColors
@@ -129,6 +134,44 @@ fun AppNavigationBar(
                 )
             }
         }
+    }
+}
+
+/**
+ * Rutas: el botón redondo que va al lado de la barra, como el de buscar de Paradero. Mismo cristal, sombra y borde
+ * que la barra, y la misma luz detrás del ícono cuando su pantalla está abierta.
+ */
+@Composable
+fun BotonRedondoBarra(
+    icono: ImageVector,
+    iconoApagado: ImageVector,
+    etiqueta: String,
+    seleccionado: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val highlight = LectorColors.Text.copy(alpha = ChromeHighlightColor.alpha)
+    Box(
+        modifier = modifier
+            .size(NavBarHeight)
+            .press3D(maxTilt = 4f, pressedScale = 0.95f)
+            .shadow(ChromeShadow.radius, androidx.compose.foundation.shape.CircleShape, clip = false, ambientColor = ChromeShadow.color, spotColor = ChromeShadow.color)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .drawWithContent {
+                drawContent()
+                drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
+            }
+            .semantics {
+                contentDescription = etiqueta
+                role = androidx.compose.ui.semantics.Role.Tab
+                selected = seleccionado
+            }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        FondoCristal(CristalApp, Modifier.fillMaxSize())
+        if (seleccionado) Box(Modifier.size(NavBarHeight - NavHighlightInset * 2).clip(androidx.compose.foundation.shape.CircleShape).drawBehind { drawRect(highlight) })
+        Icon(if (seleccionado) icono else iconoApagado, contentDescription = null, tint = LectorColors.Text.copy(alpha = if (seleccionado) 1f else UnlitIconAlpha), modifier = Modifier.size(24.dp))
     }
 }
 
@@ -229,7 +272,16 @@ private fun RowScope.NavTab(
             ),
         contentAlignment = Alignment.Center
     ) {
-        TabIcons(item) { lit.value }
+        // Rutas: el nombre bajo el ícono, como en Paradero y Moovit, para que cada pestaña se entienda sin adivinar.
+        androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            TabIcons(item) { lit.value }
+            androidx.compose.material3.Text(
+                item.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                color = LectorColors.Text.copy(alpha = if (isSelected) 1f else UnlitIconAlpha),
+                fontSize = 10.sp, lineHeight = 12.sp,
+                fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+            )
+        }
     }
 }
 
@@ -243,7 +295,7 @@ private fun TabIcons(
     Box(contentAlignment = Alignment.Center) {
         Icon(
             imageVector = item.iconInactive,
-            contentDescription = item.label,
+            contentDescription = null, // el nombre ya va escrito debajo
             tint = tint,
             modifier = Modifier
                 .size(item.iconSize)

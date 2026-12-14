@@ -53,15 +53,16 @@ object EstilosMapa {
     fun actual() = if (TemaActual.oscuro) OSCURO else CLARO
 }
 
-/** Colores de cada parte del sistema, como en las señales de TransMilenio. */
+/** Colores de cada parte del sistema: los de Paradero (src/theme/palettes.ts), los mismos de los buses del mapa. */
 fun colorSistema(s: String?): Color = when (s) {
-    "troncal", "dual" -> Color(0xFFD7262C)
-    "zonal_urbano" -> Color(0xFF2F6FC6)
-    "alimentador" -> Color(0xFF3FA34D)
-    "zonal_complementario" -> Color(0xFFF08A24)
-    "zonal_especial" -> Color(0xFF8B5CB8)
-    "transmicable" -> Color(0xFF0FA3A8)
-    else -> Color(0xFF8E8E93)
+    "troncal" -> Color(0xFFC8323C)
+    "dual" -> Color(0xFFD9733A)
+    "zonal_urbano" -> Color(0xFF3D63C9)
+    "alimentador" -> Color(0xFF4E9A55)
+    "zonal_complementario" -> Color(0xFFC99A2E)
+    "zonal_especial" -> Color(0xFF7C62B0)
+    "transmicable" -> Color(0xFF2C8C84)
+    else -> Color(0xFF8A93A6)
 }
 
 /**

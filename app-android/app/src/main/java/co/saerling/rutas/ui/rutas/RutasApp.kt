@@ -160,14 +160,27 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
             enter = slideInVertically(tween(260, easing = EnfasisEasing)) { it } + fadeIn(tween(240)),
             exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(160)),
         ) {
-            val items = remember { Pestana.entries.map { NavItem(it.label, it.activo, it.apagado, 24.dp) } }
-            AppNavigationBar(
-                navigationItems = items,
-                selectedIndex = pestana.ordinal,
-                onItemClick = { i, _ -> Tacto.tic(); pestana = Pestana.entries[i] },
-                modifier = Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 8.dp).widthIn(max = 520.dp),
-                clipped = Modifier.fx("noise") { noise(.07f) },
-            )
+            // Como Paradero: las pestañas en una píldora y Buscar en su botón redondo al lado.
+            val enBarra = remember { Pestana.entries.filter { it != Pestana.Buscar } }
+            val items = remember { enBarra.map { NavItem(it.label, it.activo, it.apagado, 21.dp) } }
+            Row(
+                Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 8.dp).widthIn(max = 560.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppNavigationBar(
+                    navigationItems = items,
+                    selectedIndex = enBarra.indexOf(pestana),
+                    onItemClick = { i, _ -> Tacto.tic(); pestana = enBarra[i] },
+                    modifier = Modifier.weight(1f),
+                    clipped = Modifier.fx("noise") { noise(.07f) },
+                )
+                Spacer(Modifier.width(8.dp))
+                co.saerling.rutas.ui.mochy.BotonRedondoBarra(
+                    Pestana.Buscar.activo, Pestana.Buscar.apagado, Pestana.Buscar.label,
+                    seleccionado = pestana == Pestana.Buscar,
+                    onClick = { Tacto.tic(); pestana = Pestana.Buscar },
+                )
+            }
         }
         AvisosHost(Modifier.align(Alignment.TopCenter))
     }

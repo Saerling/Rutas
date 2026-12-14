@@ -12,8 +12,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
 
-// Inter en todos los textos de la app (como musicfy).
-val LectorFont: FontFamily = co.saerling.rutas.Inter
+// Geist en todos los textos de la app, como Paradero.
+val LectorFont: FontFamily = co.saerling.rutas.Geist
 
 /**
  * Tema actual (claro / oscuro / negro puro). Es estado de Compose: al cambiarlo, todo lo que lee [LectorColors]
@@ -33,34 +33,34 @@ object LectorColors {
     private val o get() = TemaActual.oscuro
     private val p get() = TemaActual.puro
 
-    val Bg: Color get() = if (!o) Color(0xFFF6F6F8) else if (p) Color.Black else Color(0xFF0E0E10)
+    val Bg: Color get() = if (!o) Color(0xFFFDFCFC) else if (p) Color.Black else Color(0xFF09090B)
     /** Campos, filas de ajustes y tarjetas (el «Field» de musicfy). */
-    val Card: Color get() = if (!o) Color(0xFFFFFFFF) else Color(0xFF141416)
+    val Card: Color get() = if (!o) Color(0xFFFFFFFF) else Color(0xFF18181B)
     /** Lo mismo pero un escalón más claro (campo con foco, mosaicos). */
-    val CardHigh: Color get() = if (!o) Color(0xFFE9E9EE) else Color(0xFF1E1E21)
+    val CardHigh: Color get() = if (!o) Color(0xFFF5F3F1) else Color(0xFF27272A)
     /** Fondo de las hojas inferiores y de los menús. */
-    val Hoja: Color get() = if (!o) Color(0xFFF2F2F5) else Color(0xFF0B0B0C)
+    val Hoja: Color get() = if (!o) Color(0xFFFFFFFF) else Color(0xFF131316)
     /** Filas sobre una hoja: un escalón más claras que la hoja. */
-    val HojaFila: Color get() = if (!o) Color(0xFFFFFFFF) else Color(0xFF161619)
+    val HojaFila: Color get() = if (!o) Color(0xFFF5F3F1) else Color(0xFF18181B)
     /** Tinte del cristal de la barra y el mini lector (#131313 al 78 % sobre el fondo desenfocado). */
-    val Cristal: Color get() = if (!o) Color(0xFFF4F4F6) else Color(0xFF131313)
-    val Glass: Color get() = if (!o) Color(0xEBFFFFFF) else Color(0xE6131313)
-    val GlassBorder: Color get() = if (!o) Color(0x14000000) else Color(0x0DFFFFFF)
+    val Cristal: Color get() = if (!o) Color(0xFFFFFFFF) else Color(0xFF18181B)
+    val Glass: Color get() = if (!o) Color(0xF5FFFFFF) else Color(0xF018181B)
+    val GlassBorder: Color get() = if (!o) Color(0xFFEBE8E4) else Color(0xFF27272A)
     // Borde de cristal: una línea finísima (blanco al 5 % en oscuro), como el de musicfy.
     val GlassBorderBrush: Brush get() = if (!o) Brush.verticalGradient(listOf(Color(0x1F000000), Color(0x0F000000)))
         else Brush.verticalGradient(listOf(Color(0x14FFFFFF), Color(0x0DFFFFFF)))
-    val Text: Color get() = if (!o) Color(0xFF111114) else Color.White
-    val Muted: Color get() = if (!o) Color(0xFF6B6B73) else Color(0xFF9A9AA0)
+    val Text: Color get() = if (!o) Color(0xFF09090B) else Color(0xFFFAFAFA)
+    val Muted: Color get() = if (!o) Color(0xFF59544F) else Color(0xFFA1A1AA)
     /** Texto de pista dentro de un campo vacío. */
-    val Pista: Color get() = if (!o) Color(0xFF8A8A92) else Color(0xFF77777D)
+    val Pista: Color get() = if (!o) Color(0xFF706C67) else Color(0xFF82828A)
     /** Botones redondos y píldoras (el gris #2C2C2E de musicfy). */
-    val PillFill: Color get() = if (!o) Color(0x16000000) else Color(0xFF2C2C2E)
+    val PillFill: Color get() = if (!o) Color(0x1409090B) else Color(0x1AFAFAFA)
     /** Línea divisoria fina. */
-    val Linea: Color get() = if (!o) Color(0x1A000000) else Color(0xFF232326)
+    val Linea: Color get() = if (!o) Color(0xFFEBE8E4) else Color(0xFF27272A)
     /** Velo para resaltar una fila al pulsar (blanco al 12 %). */
     val Resalte: Color get() = if (!o) Color(0x14000000) else Color(0x1FFFFFFF)
     /** Píldora iluminada de la pestaña activa (blanco al 10 %). */
-    val Iluminada: Color get() = if (!o) Color(0x14000000) else Color(0x1AFFFFFF)
+    val Iluminada: Color get() = if (!o) Color(0x1409090B) else Color(0x1AFAFAFA)
     /** Fondo de los botones redondos que van encima de imágenes (portada, cabeceras). */
     val SobreImagen: Color get() = if (!o) Color(0x99FFFFFF) else Color(0x66000000)
     /** Círculo del icono de una fila de ajustes (claro, con el glifo oscuro). */
@@ -81,5 +81,7 @@ object LectorType {
     val Section = m.titleMedium
     val Body = m.bodyMedium
     val Label = m.labelMedium
-    val Mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+    val Mono = TextStyle(fontFamily = co.saerling.rutas.GeistMono, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+    /** Etiqueta de Paradero: Geist Mono en mayúsculas espaciadas (11 sp, +1.8). */
+    val Eyebrow = TextStyle(fontFamily = co.saerling.rutas.GeistMono, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 1.8.sp)
 }

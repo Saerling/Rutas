@@ -28,6 +28,17 @@ val Inter = FontFamily(
     Font(R.font.inter_bold, FontWeight.Bold),
 )
 
+/** Geist, la letra de Paradero (Croma): títulos apretados y texto claro. */
+val Geist = FontFamily(
+    Font(R.font.geist_regular, FontWeight.Normal),
+    Font(R.font.geist_medium, FontWeight.Medium),
+    Font(R.font.geist_semibold, FontWeight.SemiBold),
+    Font(R.font.geist_bold, FontWeight.Bold),
+)
+
+/** Geist Mono: códigos de ruta y etiquetas en mayúsculas espaciadas, como en Paradero. */
+val GeistMono = FontFamily(Font(R.font.geist_mono_medium, FontWeight.Medium))
+
 // Una paleta es, en el fondo, un color de acento. El fondo sigue siendo negro puro.
 // La primera, «Musicfy», es monocroma (gris claro sobre negro), como musicfy: es la de por defecto.
 data class Paleta(val nombre: String, val color: Color)
@@ -135,21 +146,21 @@ private val EsquemaPuro = darkColorScheme(
     tertiaryContainer = Color(0xFF2C2C2C),
     onTertiaryContainer = Color.White,
     background = Color.Black,
-    onBackground = Color.White,
+    onBackground = Color(0xFFFAFAFA),
     surface = Color.Black,
-    onSurface = Color.White,
-    surfaceVariant = Color(0xFF1A1A1A),
-    onSurfaceVariant = Color(0xFF9A9AA0),
+    onSurface = Color(0xFFFAFAFA),
+    surfaceVariant = Color(0xFF18181B),
+    onSurfaceVariant = Color(0xFFA1A1AA),
     surfaceTint = Color.Black,
     surfaceBright = Color(0xFF2C2C2E),
     surfaceDim = Color.Black,
     surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF0B0B0C),
-    surfaceContainer = Color(0xFF141416),
-    surfaceContainerHigh = Color(0xFF161619),
-    surfaceContainerHighest = Color(0xFF2C2C2E),
-    outline = Color(0xFF3A3A3C),
-    outlineVariant = Color(0xFF232326),
+    surfaceContainerLow = Color(0xFF09090B),
+    surfaceContainer = Color(0xFF131316),
+    surfaceContainerHigh = Color(0xFF18181B),
+    surfaceContainerHighest = Color(0xFF27272A),
+    outline = Color(0xFF3F3F46),
+    outlineVariant = Color(0xFF27272A),
     inverseSurface = Color(0xFFE0E0E0),
     inverseOnSurface = Color.Black,
     inversePrimary = Color(0xFF333333),
@@ -160,15 +171,15 @@ private val EsquemaPuro = darkColorScheme(
 
 // Oscuro "normal": la misma paleta de Mochy con grises en vez de negro puro.
 private val EsquemaOscuro = EsquemaPuro.copy(
-    background = Color(0xFF0E0E10),
-    surface = Color(0xFF0E0E10),
-    surfaceDim = Color(0xFF0E0E10),
-    surfaceContainerLowest = Color(0xFF0E0E10),
-    surfaceContainerLow = Color(0xFF141416),
-    surfaceContainer = Color(0xFF1A1A1D),
-    surfaceContainerHigh = Color(0xFF1E1E21),
-    surfaceContainerHighest = Color(0xFF2C2C2E),
-    surfaceVariant = Color(0xFF1E1E21),
+    background = Color(0xFF09090B),
+    surface = Color(0xFF09090B),
+    surfaceDim = Color(0xFF09090B),
+    surfaceContainerLowest = Color(0xFF09090B),
+    surfaceContainerLow = Color(0xFF131316),
+    surfaceContainer = Color(0xFF18181B),
+    surfaceContainerHigh = Color(0xFF1C1C20),
+    surfaceContainerHighest = Color(0xFF27272A),
+    surfaceVariant = Color(0xFF18181B),
 )
 
 // Claro de Mochy (negro sobre blanco), con los grises de Shiori.
@@ -183,26 +194,26 @@ private val EsquemaClaro = lightColorScheme(
     onSecondaryContainer = Color.Black,
     tertiary = Color(0xFF333333),
     onTertiary = Color.White,
-    background = Color(0xFFF6F6F8),
-    onBackground = Color(0xFF111114),
-    surface = Color(0xFFF6F6F8),
-    onSurface = Color(0xFF111114),
-    surfaceVariant = Color(0xFFF0F0F0),
-    onSurfaceVariant = Color(0xFF4A4A52),
+    background = Color(0xFFFDFCFC),
+    onBackground = Color(0xFF09090B),
+    surface = Color(0xFFFDFCFC),
+    onSurface = Color(0xFF09090B),
+    surfaceVariant = Color(0xFFF5F3F1),
+    onSurfaceVariant = Color(0xFF59544F),
     surfaceTint = Color.White,
     surfaceBright = Color.White,
-    surfaceDim = Color(0xFFE2E2E8),
+    surfaceDim = Color(0xFFEBE8E4),
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color.White,
-    surfaceContainer = Color(0xFFEFEFF3),
-    surfaceContainerHigh = Color(0xFFF2F2F5),
-    surfaceContainerHighest = Color(0xFFE2E2E8),
-    outline = Color(0xFFB8B8BE),
-    outlineVariant = Color(0xFFDDDDE2),
+    surfaceContainer = Color(0xFFF5F3F1),
+    surfaceContainerHigh = Color(0xFFF5F3F1),
+    surfaceContainerHighest = Color(0xFFEBE8E4),
+    outline = Color(0xFFB9B4AE),
+    outlineVariant = Color(0xFFEBE8E4),
     error = Color(0xFFD32F2F),
 )
 
-// Como musicfy: Inter SemiBold en todo y el interletrado un poco cerrado (-0.05 em).
+// Como Paradero: Geist en todo, semibold y con el interletrado un poco cerrado (-0.05 em).
 private fun TextStyle.mf(f: FontFamily) = copy(fontFamily = f, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.05).em)
 
 private fun Typography.conFuente(f: FontFamily) = copy(
@@ -223,7 +234,7 @@ private fun Typography.conFuente(f: FontFamily) = copy(
     labelSmall = labelSmall.mf(f),
 )
 
-private val Tipografia = Typography().conFuente(Inter)
+private val Tipografia = Typography().conFuente(Geist)
 
 @Composable
 fun LectorTheme(
