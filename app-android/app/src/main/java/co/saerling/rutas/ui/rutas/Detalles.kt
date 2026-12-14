@@ -985,7 +985,7 @@ private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, t
 // ───────────────────────────── Viaje en vivo: tablero y parada a parada (diseño v10) ─────────────────────────────
 
 /** Minutos que faltan desde ahora hasta [iso]; null si no se sabe. Nunca negativo. */
-private fun minutosHasta(iso: String?): Int? = runCatching {
+private fun minutosRestantes(iso: String?): Int? = runCatching {
     java.time.Duration.between(java.time.Instant.now(), java.time.OffsetDateTime.parse(iso).toInstant()).toMinutes().toInt().coerceAtLeast(0)
 }.getOrNull()
 
@@ -1017,7 +1017,7 @@ private fun TableroBus(it: Itinerary, guia: Guia) {
     // Se recalcula cada medio minuto, así «faltan» baja solo aunque no cambie la parada.
     var reloj by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); reloj = System.currentTimeMillis() } }
-    val minutos = remember(reloj, l.end) { minutosHasta(l.end) }
+    val minutos = remember(reloj, l.end) { minutosRestantes(l.end) }
     Column { // una sola raíz: en la lista, varias raíces en un mismo item se encimarían
     Column(Modifier.padding(horizontal = Margen)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
