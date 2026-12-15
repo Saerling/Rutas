@@ -182,14 +182,17 @@ object GuiaViaje {
         return Guia.Caminando(tramo, metros, paso, metrosPaso, (hecho / largo).toFloat().coerceIn(0f, 1f))
     }
 
+    /** Metros redondeados (de a 10 bajo 200 m, de a 50 encima): el texto, y con él la notificación, cambia menos. */
+    private fun redondo(m: Int): Int = if (m < 200) (m + 5) / 10 * 10 else (m + 25) / 50 * 50
+
     fun texto(it: Itinerary, g: Guia): Pair<String, String> = when (g) {
         Guia.Esperando -> "Buscando tu ubicación…" to "Activa la ubicación para que te guiemos paso a paso."
         Guia.Llegaste -> "Llegaste" to "¡Buen viaje!"
         is Guia.Caminando -> it.legs[g.tramo].let { l ->
             val p = l.pasosLimpios().getOrNull(g.paso)
-            if (p != null) "En ${g.metrosPaso} m, ${(GIROS_GUIA[p.turn] ?: "sigue derecho").replaceFirstChar { c -> c.lowercase() }}" to
-                listOfNotNull(p.street.takeIf { s -> s.isNotBlank() }?.let { s -> "por $s" }, "${g.metros} m hasta ${l.to.name}").joinToString(" · ")
-            else "Camina hasta ${l.to.name}" to "Faltan ${g.metros} m"
+            if (p != null) "En ${redondo(g.metrosPaso)} m, ${(GIROS_GUIA[p.turn] ?: "sigue derecho").replaceFirstChar { c -> c.lowercase() }}" to
+                listOfNotNull(p.street.takeIf { s -> s.isNotBlank() }?.let { s -> "por $s" }, "${redondo(g.metros)} m hasta ${l.to.name}").joinToString(" · ")
+            else "Camina hasta ${l.to.name}" to "Faltan ${redondo(g.metros)} m"
         }
         is Guia.EnParada -> it.legs[g.tramo].let { l ->
             "Espera el ${codigoVisible(l.code, l.headsign)}" to "En ${l.from.name} · bájate en ${l.to.name} (${l.paradas().lastIndex} paradas)"
@@ -219,6 +222,8 @@ val GIROS_GUIA = mapOf(
 class GuiaServicio : Service() {
     private var llamada: com.google.android.gms.location.LocationCallback? = null
     private var escucha: LocationListener? = null
+    /** Ritmo del GPS en uso: rápido cerca de un cambio (a pie, esperando o a ≤2 paradas de bajarte), lento en el bus. */
+    private var rapido = true
     /** Lo último publicado (título, texto, progreso y tramo): la notificación solo se republica si cambia. */
     private var ultimaClave: String? = null
     override fun onBind(intent: Intent?): IBinder? = null
@@ -248,7 +253,37 @@ class GuiaServicio : Service() {
         return START_STICKY
     }
 
-    /** GPS de alta precisión (~4 s) con el proveedor combinado de Google o, sin él, GPS y red del LocationManager. */
+    /**
+     * Rápido (cada 4 s) cuando importa la precisión: a pie, esperando el bus o a dos paradas de bajarte. Con el bus
+     * lejos de tu parada basta cada 10 s (un bus a 30 km/h avanza unos 80 m): el GPS es lo que más calienta el teléfono.
+     */
+    private fun peticionGuia(rapida: Boolean): com.google.android.gms.location.LocationRequest =
+        if (rapida) Ubicacion.peticion(true)
+        else com.google.android.gms.location.LocationRequest.Builder(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, 10_000L)
+            .setMinUpdateIntervalMillis(6_000L).setMinUpdateDistanceMeters(20f).build()
+
+    private fun quiereRapido(g: Guia) = when (g) {
+        is Guia.EnBus -> g.faltan <= 2 || g.bajarYa
+        else -> true
+    }
+
+    private fun soltarGps() {
+        llamada?.let { cb -> runCatching { com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this).removeLocationUpdates(cb) } }
+        llamada = null
+        escucha?.let { l -> runCatching { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(l) } }
+        escucha = null
+    }
+
+    /** Cambia el ritmo del GPS solo cuando hace falta (re-pedir en cada posición también gasta). */
+    @SuppressLint("MissingPermission")
+    private fun ajustarRitmo(g: Guia) {
+        val r = quiereRapido(g)
+        if (r == rapido || (llamada == null && escucha == null)) return
+        rapido = r
+        soltarGps()
+        escuchar()
+    }
+
     @SuppressLint("MissingPermission")
     private fun escuchar() {
         val alLlegar = { loc: Location -> if (Ubicacion.recibir(loc)) alMoverse(loc.latitude to loc.longitude) }
@@ -258,7 +293,7 @@ class GuiaServicio : Service() {
             }
             val ok = runCatching {
                 com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this)
-                    .requestLocationUpdates(Ubicacion.peticion(true), cb, Looper.getMainLooper())
+                    .requestLocationUpdates(peticionGuia(rapido), cb, Looper.getMainLooper())
                 true
             }.getOrDefault(false)
             if (ok) { llamada = cb; return }
@@ -266,7 +301,8 @@ class GuiaServicio : Service() {
         val lm = getSystemService(LOCATION_SERVICE) as LocationManager
         val l = LocationListener { loc: Location -> alLlegar(loc) }
         escucha = l
-        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) runCatching { lm.requestLocationUpdates(p, 4_000L, 10f, l, Looper.getMainLooper()) }
+        val cada = if (rapido) 4_000L else 10_000L
+        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) runCatching { lm.requestLocationUpdates(p, cada, if (rapido) 10f else 20f, l, Looper.getMainLooper()) }
     }
 
     private fun alMoverse(yo: Pair<Double, Double>) {
@@ -281,6 +317,7 @@ class GuiaServicio : Service() {
             GuiaViaje.llegar(this)
             return
         }
+        ajustarRitmo(g)
         val (t, d) = if (aviso == AvisoGuia.BAJA_AQUI) "Bájate aquí" to (GuiaViaje.paradaBajada ?: GuiaViaje.texto(it, g).second) else GuiaViaje.texto(it, g)
         val clave = "$t|$d|${progresoTotal(it, g).second}|${g.tramoActual}"
         if (aviso != AvisoGuia.NINGUNO || clave != ultimaClave) {
@@ -446,10 +483,7 @@ class GuiaServicio : Service() {
     }.getOrDefault("")
 
     override fun onDestroy() {
-        llamada?.let { cb -> runCatching { com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this).removeLocationUpdates(cb) } }
-        llamada = null
-        escucha?.let { l -> runCatching { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(l) } }
-        escucha = null
+        soltarGps()
         super.onDestroy()
     }
 

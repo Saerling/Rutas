@@ -86,6 +86,8 @@ fun Mapa(
     modifier: Modifier = Modifier,
     /** Solo el mapa de la pestaña Cerca: se pausa cuando una página lo tapa ([TapaMapa]). */
     principal: Boolean = false,
+    /** Mapa de viaje en vivo: los buses se animan a 10 cuadros por segundo como máximo (larga duración, menos calor). */
+    ahorro: Boolean = false,
     centro: Pair<Double, Double>,
     zoom: Double = 14.0,
     puntos: List<PuntoMapa> = emptyList(),
@@ -176,9 +178,11 @@ fun Mapa(
     }
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
+            // El mapa de Cerca tapado por una página no vuelve a dibujar al regresar a la app (ver el efecto de abajo).
+            val oculto = principal && TapaMapa.activa && co.saerling.rutas.ui.GestoAtras.progreso <= 0f
             when (e) {
-                Lifecycle.Event.ON_START -> vista.onStart()
-                Lifecycle.Event.ON_RESUME -> vista.onResume()
+                Lifecycle.Event.ON_START -> if (!oculto) vista.onStart()
+                Lifecycle.Event.ON_RESUME -> if (!oculto) vista.onResume()
                 Lifecycle.Event.ON_PAUSE -> vista.onPause()
                 Lifecycle.Event.ON_STOP -> vista.onStop()
                 else -> Unit
@@ -188,6 +192,20 @@ fun Mapa(
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vista.onStart()
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) vista.onResume()
         onDispose { lifecycle.removeObserver(obs); vista.onPause(); vista.onStop(); vista.onDestroy() }
+    }
+    // El mapa de Cerca sigue compuesto debajo de las páginas (paradero, ruta, viaje en vivo): mientras una lo tapa, se
+    // detiene su motor de dibujo (contexto GL, mosaicos, punto de ubicación) para no tener dos mapas trabajando a la vez.
+    if (principal) LaunchedEffect(vista, lifecycle) {
+        var detenido = false
+        // Durante el gesto atrás se ven los bordes del mapa de abajo: se reanuda para que no aparezca vacío.
+        androidx.compose.runtime.snapshotFlow { TapaMapa.activa && co.saerling.rutas.ui.GestoAtras.progreso <= 0f }.collect { tapa ->
+            if (tapa && !detenido) { detenido = true; vista.onPause(); vista.onStop() }
+            else if (!tapa && detenido) {
+                detenido = false
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vista.onStart()
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) vista.onResume()
+            }
+        }
     }
 
     // Estilo según el tema; al cambiar, las capas se vuelven a poner.
@@ -370,6 +388,7 @@ fun Mapa(
             val intervalo = when {
                 quieto -> BusesEnMovimiento.QUIETO_MS
                 zoomAhora < 13.0 -> BusesEnMovimiento.CUADRO_LEJOS_MS
+                ahorro -> BusesEnMovimiento.CUADRO_LEJOS_MS
                 vistos > BusesEnMovimiento.MUCHOS -> BusesEnMovimiento.CUADRO_LLENO_MS
                 else -> BusesEnMovimiento.CUADRO_MS
             }

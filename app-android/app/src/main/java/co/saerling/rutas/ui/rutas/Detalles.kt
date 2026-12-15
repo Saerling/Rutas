@@ -515,9 +515,16 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit, alVerOtras: (() -> Unit)? = n
     // cada tramo se busca cerca de donde se toma (o de donde vas, si ya vas en él) y se filtra por su ruta.
     var porTramo by remember { mutableStateOf<Map<Int, List<Bus>>>(emptyMap()) }
     LaunchedEffect(it.id) {
-        val tramos = it.legs.withIndex().filter { (_, l) -> l.mode == "transit" }.take(4)
+        val tramosBus = it.legs.withIndex().filter { (_, l) -> l.mode == "transit" }
         while (true) {
             val antes = porTramo
+            // Solo los dos próximos tramos en bus (los que ya hiciste o vienen mucho después no cambian lo que haces),
+            // en un radio corto y con los buses más cercanos: menos datos, menos JSON y menos buses animándose.
+            val g0 = GuiaViaje.guia
+            // Al llegar ya no hace falta ver buses: se deja de consultar.
+            if (g0 is Guia.Llegaste && GuiaViaje.guiando(it)) { delay(20_000); continue }
+            val desde = if (GuiaViaje.guiando(it)) g0.tramoActual ?: 0 else 0
+            val tramos = tramosBus.filter { (i, _) -> i >= desde }.take(2)
             // En paralelo, y el servidor filtra por ruta ANTES de cortar a los 200 más cercanos (si no, las troncales
             // quedaban fuera entre tantos zonales). Si una consulta falla, se quedan los buses que ya había.
             val nuevo = kotlinx.coroutines.coroutineScope {
@@ -526,15 +533,18 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit, alVerOtras: (() -> Unit)? = n
                         val mios = MisRutas.fichas(codigoVisible(l.code, l.headsign)) + MisRutas.fichas(l.code.orEmpty())
                         val g = GuiaViaje.guia
                         val centro = if (g is Guia.EnBus && g.tramo == i) Ubicacion.actual ?: (l.from.lat to l.from.lon) else l.from.lat to l.from.lon
-                        val radio = if (l.system == "troncal" || l.system == "dual") 7000 else 4000
+                        // El tramo donde subes mira más lejos (un bus a 3-4 km son 8-10 min); los demás, cerca.
+                        val radio = if (i == tramos.first().index) 4000 else if (l.system == "troncal" || l.system == "dual") 3500 else 2500
                         i to (runCatching { Api.vehiculos(centro.first, centro.second, radio, listOf(codigoVisible(l.code, l.headsign))) }.getOrNull()
-                            ?.let { r -> if (!r.feed.live) emptyList() else r.buses.filter { b -> MisRutas.fichas(b.code.orEmpty()).any { f -> f in mios } } }
+                            ?.let { r -> if (!r.feed.live) emptyList() else r.buses.filter { b -> MisRutas.fichas(b.code.orEmpty()).any { f -> f in mios } }
+                                // Primero los que vienen hacia tu parada (no los que ya pasaron o van al otro lado).
+                                .sortedWith(compareBy<Bus>({ b -> busQueViene(l, listOf(b))?.second ?: Int.MAX_VALUE }, { b -> metrosEntre(centro, b.lat to b.lon) })).take(8) }
                             ?: antes[i].orEmpty())
                     }
                 }.awaitAll().toMap()
             }
             porTramo = nuevo
-            delay(15_000)
+            delay(20_000)
         }
     }
     val busesViaje = remember(porTramo) { porTramo.values.flatten().distinctBy { b -> b.id } }
@@ -551,10 +561,10 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit, alVerOtras: (() -> Unit)? = n
                 val yo = Ubicacion.actual
                 Box(Modifier.fillMaxSize()) {
                 Mapa(
-                    Modifier.fillMaxSize(), buses = busesViaje, lineasBuses = lineasViaje, alTocarBus = { b -> tocadoViaje = if (tocadoViaje == b) null else b; Tacto.tic() }, resaltado = tocadoViaje,
+                    Modifier.fillMaxSize(), buses = busesViaje, lineasBuses = lineasViaje, ahorro = true, alTocarBus = { b -> tocadoViaje = if (tocadoViaje == b) null else b; Tacto.tic() }, resaltado = tocadoViaje,
                     centro = it.legs.first().from.let { s -> s.lat to s.lon }, zoom = 13.0,
                     puntos = puntosViaje(it, guiando, guia),
-                    tramos = if (guiando) tramosGuiados(it, guia, yo) else it.legs.map { l -> TramoMapa(l.path, if (l.mode == "transit") colorSistema(l.system) else LectorColors.Muted, discontinuo = l.mode != "transit") },
+                    tramos = if (guiando) remember(it.id, guia.tramoActual, guia is Guia.Llegaste, yo?.let { p -> (p.first * 5000).toInt() to (p.second * 5000).toInt() }) { tramosGuiados(it, guia, yo) } else it.legs.map { l -> TramoMapa(l.path, if (l.mode == "transit") colorSistema(l.system) else LectorColors.Muted, discontinuo = l.mode != "transit") },
                     yo = yo, encuadrar = it.legs.flatMap { l -> listOf(l.from.lat to l.from.lon, l.to.lat to l.to.lon) },
                     abajo = abajo, pedido = pedido, centrarEn = yo,
                 )
