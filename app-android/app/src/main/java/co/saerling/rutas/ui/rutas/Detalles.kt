@@ -681,12 +681,19 @@ private fun TarjetaGuia(it: Itinerary, guia: Guia, terminar: () -> Unit) {
         rememberInfiniteTransition(label = "pulso").animateFloat(0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "brillo")
     else null
     // Los minutos que faltan para llegar al final de este tramo (o del viaje), con un reloj que avanza solo.
-    val finIso = when (guia) {
-        Guia.Llegaste -> null
-        is Guia.EnBus, is Guia.EnParada, is Guia.Caminando -> tramoActual?.end ?: it.end
-        else -> it.end
+    // En el bus, hasta la hora estimada de bajada (avance y modelo); a pie o esperando, hasta el fin del tramo del plan.
+    var ahora by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); ahora = System.currentTimeMillis() } }
+    val etas = GuiaViaje.etaParadas
+    val finMs = remember(guia, etas, ahora, it.id) {
+        when (guia) {
+            Guia.Llegaste -> null
+            is Guia.EnBus -> GuiaViaje.horaParada(it, guia.tramo, it.legs[guia.tramo].paradas().lastIndex, ahora)
+            is Guia.EnParada, is Guia.Caminando -> (tramoActual?.end ?: it.end).let { f -> runCatching { java.time.OffsetDateTime.parse(f).toInstant().toEpochMilli() }.getOrNull() }
+            else -> GuiaViaje.llegadaEstimada(it, ahora)
+        }
     }
-    val minutos = finIso?.let { f -> minutosHasta(f).coerceAtLeast(0) }
+    val minutos = finMs?.let { f -> ((f - ahora) / 60_000).toInt().coerceAtLeast(0) }
     Column(
         Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp).fillMaxWidth()
             .then(
@@ -858,11 +865,12 @@ private fun ResumenViaje(it: Itinerary, vivo: Boolean) {
 }
 
 /** «Llegas 7:09 · 12 min», contando desde ahora; null si ya pasó la hora o no se sabe. */
-private fun llegadaGuia(it: Itinerary): String? = runCatching {
-    val fin = java.time.OffsetDateTime.parse(it.end).toInstant()
-    val min = java.time.Duration.between(java.time.Instant.now(), fin).toMinutes()
-    if (min < 0) null else "Llegas ${hora(it.end)} · ${if (min < 1) "ya" else "$min min"}"
-}.getOrNull()
+private fun llegadaGuia(it: Itinerary): String? {
+    // Con el corrimiento que llevas en el bus (avance y modelo), no la hora fija del plan.
+    val fin = GuiaViaje.llegadaEstimada(it) ?: return null
+    val min = (fin - System.currentTimeMillis()) / 60_000
+    return if (min < 0) null else "Llegas ${horaMs(fin)} · ${if (min < 1) "ya" else "$min min"}"
+}
 
 /**
  * La pista del viaje: línea base, lo recorrido en el color de la ruta, un punto por parada (llenos los que ya pasaste,
@@ -1116,7 +1124,12 @@ private fun TableroBus(it: Itinerary, guia: Guia) {
     // Se recalcula cada medio minuto, así «faltan» baja solo aunque no cambie la parada.
     var reloj by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); reloj = System.currentTimeMillis() } }
-    val minutos = remember(reloj, l.end) { minutosRestantes(l.end) }
+    // Horas recalculadas con tu avance y el modelo del servidor (GuiaViaje.horaParada), no las fijas del plan.
+    val etas = GuiaViaje.etaParadas
+    val horas = remember(reloj, guia, etas, it.id, t) { ps.indices.map { k -> GuiaViaje.horaParada(it, t, k, reloj) } }
+    val bajada = horas.lastOrNull()
+    val minutos = bajada?.let { ms -> ((ms - System.currentTimeMillis()) / 60_000).toInt().coerceAtLeast(0) } ?: minutosRestantes(l.end)
+    val llegada = remember(reloj, guia, etas, it.id) { GuiaViaje.llegadaEstimada(it, reloj)?.let(::horaMs) ?: hora(it.end) }
     Column { // una sola raíz: en la lista, varias raíces en un mismo item se encimarían
     Column(Modifier.padding(horizontal = Margen)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1129,7 +1142,7 @@ private fun TableroBus(it: Itinerary, guia: Guia) {
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Baldosa("Te bajas", hora(l.end), "", Modifier.weight(1f))
+            Baldosa("Te bajas", bajada?.let(::horaMs) ?: hora(l.end), "", Modifier.weight(1f))
             Baldosa("Faltan", minutos?.toString() ?: "—", if (minutos != null) " min" else "", Modifier.weight(1f))
             Baldosa("Paradas", "$faltan", "", Modifier.weight(1f))
         }
@@ -1145,19 +1158,19 @@ private fun TableroBus(it: Itinerary, guia: Guia) {
         }
     }
     Seccion("Parada a parada")
-    ParadaAParada(it, t, guia)
+    ParadaAParada(it, t, guia, horas.map { h -> h?.let(::horaMs) }, llegada)
     }
 }
 
 /** Qué viene después de bajarte: a pie hasta otro bus, otro bus directo, o caminar hasta el destino. */
-private fun despuesDeBajar(it: Itinerary, t: Int): Pair<String, String>? {
+private fun despuesDeBajar(it: Itinerary, t: Int, llegada: String = hora(it.end)): Pair<String, String>? {
     val sig = it.legs.getOrNull(t + 1) ?: return null
     val luego = if (sig.mode == "transit") sig else it.legs.getOrNull(t + 2)?.takeIf { x -> x.mode == "transit" }
     return when {
         sig.mode == "transit" -> "Luego toma el ${codigoVisible(sig.code, sig.headsign)}" to "En ${sig.from.name} · sale ${hora(sig.start)}"
         luego != null -> "Camina ${sig.minutes.coerceAtLeast(1)} min · luego toma el ${codigoVisible(luego.code, luego.headsign)}" to
-            "${luego.from.name} · sale ${hora(luego.start)} · llegas ${hora(it.end)}"
-        else -> "Camina ${sig.minutes.coerceAtLeast(1)} min hasta ${sig.to.name}" to "Llegas ${hora(it.end)}"
+            "${luego.from.name} · sale ${hora(luego.start)} · llegas $llegada"
+        else -> "Camina ${sig.minutes.coerceAtLeast(1)} min hasta ${sig.to.name}" to "Llegas $llegada"
     }
 }
 
@@ -1225,7 +1238,7 @@ private fun FilaParada(
  * punteado, lo que sigue después (caminar, otro bus o tu destino).
  */
 @Composable
-private fun ParadaAParada(it: Itinerary, t: Int, guia: Guia) {
+private fun ParadaAParada(it: Itinerary, t: Int, guia: Guia, horas: List<String?> = emptyList(), llegada: String = hora(it.end)) {
     val l = it.legs[t]
     val ps = l.paradas()
     if (ps.size < 2) return
@@ -1236,7 +1249,9 @@ private fun ParadaAParada(it: Itinerary, t: Int, guia: Guia) {
     val detenido = enBus?.enParada ?: true
     val esperando = guia is Guia.EnParada
     val fin = ps.lastIndex
-    val despues = despuesDeBajar(it, t)
+    val despues = despuesDeBajar(it, t, llegada)
+    // Las que faltan llevan la hora estimada (avance y modelo); las pasadas, la del plan.
+    fun horaEn(k: Int): String? = horas.getOrNull(k) ?: it.legs[t].paradas()[k].at?.let { a -> hora(a) }
     Column(Modifier.padding(bottom = 4.dp)) {
         // La de subida siempre se ve; si quedaron muchas atrás, se resumen en una línea.
         val ocultas = (ultima - 2).takeIf { n -> n >= 2 } ?: 0
@@ -1253,10 +1268,10 @@ private fun ParadaAParada(it: Itinerary, t: Int, guia: Guia) {
             val abajo = if (destino) (if (despues != null) Riel.PUNTEADO else Riel.NADA) else Riel.LLENO
             when {
                 k == 0 && esperando -> FilaParada(ps[0].name, "Esperas el bus aquí", hora(ps[0].at ?: l.start), color, arriba, abajo, Nodo.BUS, l.system, resaltada = true, fuerte = true, alto = 44)
-                destino -> FilaParada(ps[k].name, if (aqui) "Bájate aquí · ya llegaste" else "Bájate aquí", hora(ps[k].at ?: l.end), color, arriba, abajo,
+                destino -> FilaParada(ps[k].name, if (aqui) "Bájate aquí · ya llegaste" else "Bájate aquí", horaEn(k) ?: hora(l.end), color, arriba, abajo,
                     if (aqui) Nodo.BUS else Nodo.DESTINO, l.system, resaltada = true, fuerte = true, alto = 46)
-                aqui -> FilaParada(ps[k].name, "Vas aquí", ps[k].at?.let { a -> hora(a) }, color, arriba, abajo, Nodo.BUS, l.system, resaltada = true, fuerte = true, alto = 42)
-                else -> FilaParada(ps[k].name, if (k == 0) "Subiste aquí" else null, ps[k].at?.let { a -> hora(a) }, color, arriba, abajo,
+                aqui -> FilaParada(ps[k].name, "Vas aquí", horaEn(k), color, arriba, abajo, Nodo.BUS, l.system, resaltada = true, fuerte = true, alto = 42)
+                else -> FilaParada(ps[k].name, if (k == 0) "Subiste aquí" else null, if (pasada) ps[k].at?.let { a -> hora(a) } else horaEn(k), color, arriba, abajo,
                     if (pasada) Nodo.PASADA else Nodo.PARADA, apagada = pasada, alto = if (k == 0) 40 else 36)
             }
             // En marcha entre dos paradas: tu bus va en medio, con «Vas aquí».

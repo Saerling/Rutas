@@ -22,11 +22,12 @@ export function notFound(): Response {
  * llamar a la función (y 4 veces eso más, con el dato viejo, mientras la renueva); 0 = sin CDN. Solo las respuestas
  * correctas se guardan.
  */
-export async function respond<T>(load: () => Promise<T | null>, maxAge: number, cdnMaxAge = 0): Promise<Response> {
+export async function respond<T>(load: () => Promise<T | null>, maxAge: number, cdnMaxAge = 0, privado = false): Promise<Response> {
   try {
     const data = await load();
     if (data === null) return notFound();
-    const headers: Record<string, string> = { "Cache-Control": `public, max-age=${maxAge}, stale-while-revalidate=${maxAge * 4}` };
+    // [privado]: datos de una persona (su posición): ni el teléfono ni la CDN los guardan.
+    const headers: Record<string, string> = privado ? { ...SIN_CACHE } : { "Cache-Control": `public, max-age=${maxAge}, stale-while-revalidate=${maxAge * 4}` };
     if (cdnMaxAge > 0) headers["Vercel-CDN-Cache-Control"] = `max-age=${cdnMaxAge}, stale-while-revalidate=${cdnMaxAge * 4}`;
     return Response.json(data, { headers });
   } catch (error) {

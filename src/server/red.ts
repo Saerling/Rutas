@@ -358,6 +358,23 @@ function ubicarAhora(rd: Red, v: Vehiculo): Ubicado | null {
   return { patron: mejor.patron, k: mejor.k, f: mejor.f };
 }
 
+/**
+ * Dónde cae un punto (por ejemplo tu GPS dentro del bus) en el recorrido [p], entre las paradas [desde] y [hasta]:
+ * tramo k (de la parada k a la k+1), avance f y distancia d en metros. null si está a más de [maxM] de la vía.
+ */
+export function ubicarPunto(rd: Red, p: Patron, lat: number, lon: number, desde = 0, hasta = p.s.length - 1, maxM = 150): { k: number; f: number; d: number } | null {
+  const px = lon * MLON, py = lat * MLAT;
+  const P = rd.paradas;
+  let mejor: { k: number; f: number; d: number } | null = null;
+  for (let k = Math.max(0, desde); k < Math.min(hasta, p.s.length - 1); k++) {
+    const a = P[p.s[k]], b = P[p.s[k + 1]];
+    if (!a || !b) continue;
+    const { d, f } = aSegmento(px, py, a[3] * MLON, a[2] * MLAT, b[3] * MLON, b[2] * MLAT);
+    if (d <= maxM && (!mejor || d < mejor.d)) mejor = { k, f, d };
+  }
+  return mejor;
+}
+
 /** Segundos que le faltan al bus (desde su reporte) para llegar a la parada j del recorrido ([t]: tiempos del modelo o del horario). */
 export function faltan(u: Ubicado, j: number, t: number[] = u.patron.t): number {
   const k1 = Math.min(u.k + 1, t.length - 1);

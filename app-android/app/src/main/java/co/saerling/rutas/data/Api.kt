@@ -133,6 +133,15 @@ object Api {
     suspend fun paradero(id: String): StopDetail = get("/api/stops/${q(id)}", 8_000)
     suspend fun ruta(id: String): RouteDetail = get("/api/routes/${q(id)}", 8_000)
     suspend fun novedades(): Novedades = get("/api/alerts", 60_000)
+    /**
+     * Segundos que faltan para cada parada del tramo, yendo en ese bus desde (lat, lon), con el modelo de tiempos del
+     * servidor. Sin caché: cambia con cada posición. Las paradas van redondeadas a 4 decimales (~10 m).
+     */
+    suspend fun eta(codigo: String, lat: Double, lon: Double, paradas: List<Pair<Double, Double>>): EtaRes {
+        val s = paradas.joinToString(";") { (a, b) -> String.format(Locale.US, "%.4f,%.4f", a, b) }
+        return get("/api/eta?route=${q(codigo)}&lat=${r(lat)}&lon=${r(lon)}&stops=${q(s)}")
+    }
+
     suspend fun vehiculos(lat: Double, lon: Double, radio: Int = 1500, rutas: List<String> = emptyList()): Vehiculos =
         get("/api/vehicles?lat=${r(lat)}&lon=${r(lon)}&radius=$radio" + if (rutas.isEmpty()) "" else "&routes=${q(rutas.joinToString(","))}", 8_000)
     suspend fun trafico(): Trafico = get("/api/traffic", 20_000)

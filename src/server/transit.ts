@@ -5,7 +5,7 @@ import type { Alert, Arrival, Bus, Feed, Health, IncomingBus, LiveBus, Nearby, T
 import type { AlertaRt, Vehiculo } from "./gtfsrt";
 import { conTomTom } from "./tomtom";
 import { contexto, ritmo, tiempos, type Contexto, type Modelo } from "./modelo";
-import { alertas, caminoDesde, enVia, faltan, marchas, metros, tramoEntre, normalizar, pasadasHoy, posiciones, red, relojBogota, rumbo, trazo, ubicar, type EnVia, type Patron, type Posiciones, type Red, type Ubicado } from "./red";
+import { alertas, caminoDesde, enVia, faltan, marchas, metros, tramoEntre, normalizar, pasadasHoy, posiciones, red, relojBogota, rumbo, trazo, ubicar, ubicarPunto, type EnVia, type Patron, type Posiciones, type Red, type Ubicado } from "./red";
 
 /**
  * Todo sale de los datos abiertos de TransMilenio: el GTFS (índice "red") y sus feeds de GTFS Realtime.
@@ -538,4 +538,60 @@ export async function traffic(): Promise<Traffic> {
     trafico = { pos, rd, valor: { cells, kmh: kmh == null ? null : Math.round(kmh), n: todas.length, tomtom: conTomTom() } };
   }
   return { feed: feedDe(pos.ts), ...trafico.valor };
+}
+
+// ───────────────────────── Tiempos del viaje en vivo ─────────────────────────
+
+export interface Eta { basis: "model" | "schedule"; asOf: string; seconds: (number | null)[] }
+
+/**
+ * /api/eta: cuántos segundos faltan desde ahora para llegar a cada parada de un tramo en bus, contando desde donde vas
+ * ([lat],[lon]: el GPS del teléfono, que va en el bus). Las paradas del planeador no traen los ids del GTFS, así que se
+ * emparejan por cercanía (en orden) con las del recorrido de esa ruta que mejor coincida. Con el modelo de tiempos si
+ * está cargado; si no, con el horario. null para las paradas que ya pasaste o que no se pudieron emparejar.
+ */
+export async function eta(code: string, lat: number, lon: number, paradas: ([number, number] | null)[]): Promise<Eta | null> {
+  const rd = await red();
+  const x = indice(rd);
+  const quiero = new Set(fichas(code));
+  const P = rd.paradas;
+  let mejor: { p: Patron; js: (number | null)[]; n: number; d: number } | null = null;
+  for (let ri = 0; ri < rd.rutas.length; ri++) {
+    let sirve = false;
+    for (const f of x.fichas[ri]) if (quiero.has(f)) { sirve = true; break; }
+    if (!sirve) continue;
+    for (const p of rd.porRuta.get(ri) ?? []) {
+      // Cada parada pedida, con la más cercana del recorrido (a menos de 200 m) que venga después de la anterior.
+      const js: (number | null)[] = [];
+      let desde = 0, n = 0, dTotal = 0;
+      for (const par of paradas) {
+        if (!par) { js.push(null); continue; }
+        const [la, lo] = par;
+        let jm = -1, dm = 200;
+        for (let j = desde; j < p.s.length; j++) {
+          const q = P[p.s[j]];
+          const d = metros(la, lo, q[2], q[3]);
+          if (d < dm) { dm = d; jm = j; }
+          // La primera pasada que coincide (no una segunda vuelta por la misma vía): al alejarse de nuevo, se corta.
+          else if (jm >= 0 && d > dm + 300) break;
+        }
+        if (jm >= 0) { js.push(jm); desde = jm + 1; n++; dTotal += dm; } else js.push(null);
+      }
+      if (n >= 2 && (!mejor || n > mejor.n || (n === mejor.n && dTotal < mejor.d))) mejor = { p, js, n, d: dTotal };
+    }
+  }
+  if (!mejor) return null;
+  const { p, js } = mejor;
+  const validos = js.filter((j): j is number => j !== null);
+  const u = ubicarPunto(rd, p, lat, lon, Math.max(0, validos[0] - 1), validos[validos.length - 1] + 1);
+  if (!u) return null;
+  const mc = contexto();
+  const t = mc ? tiempos(mc.m, mc.ctx, rd, p, mc.ctx.hora - p.t[u.k] / 3600) : p.t;
+  const ub: Ubicado = { patron: p, k: u.k, f: u.f };
+  const ahora = Date.now() / 1000;
+  return {
+    basis: mc ? "model" : "schedule",
+    asOf: iso(ahora),
+    seconds: js.map((j) => (j === null || j <= u.k ? null : Math.max(0, Math.round(faltan(ub, j, t))))),
+  };
 }

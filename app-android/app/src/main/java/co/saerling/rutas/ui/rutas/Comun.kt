@@ -274,6 +274,9 @@ fun hora(iso: String?): String = runCatching {
     java.time.OffsetDateTime.parse(iso).atZoneSameInstant(Bogota).toLocalTime().let { "%d:%02d".format(it.hour, it.minute) }
 }.getOrDefault("")
 
+/** Hora de un instante (epoch ms) igual que [hora]: «7:05», «18:40», en hora de Bogotá. */
+fun horaMs(ms: Long): String = java.time.Instant.ofEpochMilli(ms).atZone(Bogota).toLocalTime().let { "%d:%02d".format(it.hour, it.minute) }
+
 fun duracion(min: Int) = if (min < 60) "$min min" else "${min / 60} h ${min % 60} min"
 fun pesos(cop: Int) = "$" + "%,d".format(cop).replace(',', '.')
 

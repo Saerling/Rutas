@@ -25,6 +25,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import co.saerling.rutas.MainActivity
 import co.saerling.rutas.R
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /** Dónde vas dentro de un viaje guiado. */
 sealed interface Guia {
@@ -75,8 +77,93 @@ object GuiaViaje {
     /** Nombre de la parada donde te bajaste del último bus (para el aviso «Bájate aquí»). */
     internal var paradaBajada: String? = null; private set
 
+    /**
+     * Tiempos en vivo del tramo en bus (del modelo del servidor): hora estimada (epoch ms) de cada parada de
+     * [Leg.paradas], null las pasadas. [etaEn] es cuándo se pidió; vale 2 minutos (luego se estima con el avance).
+     */
+    var etaTramo by mutableStateOf(-1); private set
+    var etaParadas by mutableStateOf<List<Long?>>(emptyList()); private set
+    var etaModelo by mutableStateOf(false); private set
+    internal var etaEn = 0L; private set
+    internal var etaUltima = -1; private set
+
+    internal fun ponerEta(t: Int, ultima: Int, horas: List<Long?>, modelo: Boolean) {
+        etaTramo = t; etaUltima = ultima; etaParadas = horas; etaModelo = modelo; etaEn = System.currentTimeMillis()
+    }
+
+    private fun msDe(iso: String?): Long? = iso?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+
+    /** Hora del plan para la parada k del tramo t (la del planeador). */
+    fun horaPlan(it: Itinerary, t: Int, k: Int): Long? {
+        val l = it.legs.getOrNull(t) ?: return null
+        val ps = l.paradas()
+        return msDe(ps.getOrNull(k)?.at) ?: when (k) { 0 -> msDe(l.start); ps.lastIndex -> msDe(l.end); else -> null }
+    }
+
+    /**
+     * Hora estimada de llegada a la parada k del tramo t, recalculada con tu avance: primero la del modelo (si es de
+     * hace menos de 2 min); si no, la del plan corrida por el atraso o adelanto que llevas (donde vas ahora contra la
+     * hora del plan para ese punto). Sin guía en ese tramo, la del plan.
+     */
+    fun horaParada(it: Itinerary, t: Int, k: Int, ahora: Long = System.currentTimeMillis()): Long? {
+        val plan = horaPlan(it, t, k)
+        val g = guia
+        if (viaje?.id != it.id || g !is Guia.EnBus || g.tramo != t) return plan
+        if (k <= g.ultima && !(k == g.ultima && g.enParada)) return plan
+        val aqui = horaPlan(it, t, g.ultima) ?: return plan
+        val sig = horaPlan(it, t, g.ultima + 1)
+        val planAqui = if (g.enParada || sig == null) aqui else aqui + (sig - aqui) / 2
+        val corrida = plan?.let { p -> maxOf(ahora, p + (ahora - planAqui)) }
+        if (etaTramo == t && ahora - etaEn < 120_000) {
+            etaParadas.getOrNull(k)?.let { h -> return maxOf(h, ahora) }
+            // Sin dato del modelo para esta parada (el GPS cayó justo en ella): nunca después de la siguiente con dato.
+            val despues = (k + 1 until etaParadas.size).firstNotNullOfOrNull { j -> etaParadas[j] }
+            if (corrida != null && despues != null) return minOf(corrida, despues)
+        }
+        return corrida
+    }
+
+    /** Corrimiento (ms) de la hora de bajada del último tramo en bus: se sigue aplicando a pie o esperando el siguiente. */
+    private var corrimientoGuardado = 0L
+    private var tramoCorrimiento = -1
+    private var viajeCorrimiento: String? = null
+
+    /**
+     * Hora estimada de llegada al destino: el corrimiento de la hora de bajada se pasa al resto del viaje. Si después
+     * viene otro bus, solo cuenta lo que se coma el margen hasta su salida (llegar antes no lo hace salir antes).
+     */
+    fun llegadaEstimada(it: Itinerary, ahora: Long = System.currentTimeMillis()): Long? {
+        val fin = msDe(it.end) ?: return null
+        val g = guia
+        if (viaje?.id != it.id) return fin
+        val t: Int
+        val plan: Long
+        val corrimiento: Long
+        if (g is Guia.EnBus) {
+            t = g.tramo
+            val ultimaK = it.legs[t].paradas().lastIndex
+            plan = horaPlan(it, t, ultimaK) ?: return fin
+            val estimada = horaParada(it, t, ultimaK, ahora) ?: return fin
+            corrimiento = estimada - plan
+            corrimientoGuardado = corrimiento; tramoCorrimiento = t; viajeCorrimiento = it.id
+        } else {
+            // Ya abajo del bus: el atraso o adelanto con que te bajaste sigue contando para el resto del viaje.
+            val actual = g.tramoActual ?: return fin
+            if (viajeCorrimiento != it.id || tramoCorrimiento < 0 || actual <= tramoCorrimiento) return fin
+            t = tramoCorrimiento
+            plan = horaPlan(it, t, it.legs[t].paradas().lastIndex) ?: return fin
+            corrimiento = corrimientoGuardado
+        }
+        val siguiente = (t + 1 until it.legs.size).firstOrNull { i -> it.legs[i].mode == "transit" } ?: return maxOf(ahora, fin + corrimiento)
+        val caminar = (t + 1 until siguiente).sumOf { i -> it.legs[i].minutes.toLong() } * 60_000
+        val sale = msDe(it.legs[siguiente].start) ?: return maxOf(ahora, fin + corrimiento)
+        val margen = sale - (plan + caminar)
+        return fin + maxOf(0L, corrimiento - maxOf(0L, margen))
+    }
+
     fun empezar(c: Context, it: Itinerary) {
         viaje = it; tramo = 0; ultima = 0; cursor = 0; largos = null; avisados.clear(); paradaBajada = null; guia = Guia.Esperando
+        etaTramo = -1; etaParadas = emptyList()
         // El servicio de la guía sigue la ubicación (en alta precisión): la escucha de la app abierta sobra.
         Ubicacion.parar(c)
         ContextCompat.startForegroundService(c, Intent(c, GuiaServicio::class.java))
@@ -85,7 +172,7 @@ object GuiaViaje {
 
     /** Termina el viaje y limpia todo (también tras «Llegaste», con el botón «Listo»). */
     fun terminar(c: Context) {
-        viaje = null; guia = Guia.Esperando; paradaBajada = null
+        viaje = null; guia = Guia.Esperando; paradaBajada = null; etaTramo = -1; etaParadas = emptyList()
         c.stopService(Intent(c, GuiaServicio::class.java))
         if (Visible.en.value) Ubicacion.empezar(c)
     }
@@ -226,6 +313,38 @@ class GuiaServicio : Service() {
     private var rapido = true
     /** Lo último publicado (título, texto, progreso y tramo): la notificación solo se republica si cambia. */
     private var ultimaClave: String? = null
+    private val alcance = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    private var pidiendoEta: kotlinx.coroutines.Job? = null
+    /** Último intento (no solo los buenos): si el servidor falla no se reintenta en cada posición. */
+    private var intentoEn = 0L
+    private var intentoClave = ""
+    private var fallos = 0
+
+    /**
+     * En el bus, pide al servidor (modelo de tiempos) cuánto falta para cada parada desde donde vas: al pasar una
+     * parada o cada 30 s como mucho. Si falla, la pantalla estima con tu avance contra el plan.
+     */
+    private fun pedirEta(g: Guia, yo: Pair<Double, Double>) {
+        if (g !is Guia.EnBus || pidiendoEta?.isActive == true) return
+        val v = GuiaViaje.viaje ?: return
+        val l = v.legs.getOrNull(g.tramo)?.takeIf { it.mode == "transit" } ?: return
+        val codigo = l.code ?: return
+        val ahora = System.currentTimeMillis()
+        val clave = "${v.id}|${g.tramo}|${g.ultima}"
+        // Al pasar de parada se pide de una; si no, cada 30 s; tras fallos seguidos, cada 1-2 min.
+        val espera = if (fallos == 0) 30_000L else minOf(120_000L, 30_000L * (fallos + 1))
+        if ((clave == intentoClave || fallos > 0) && ahora - intentoEn < espera) return
+        intentoEn = ahora; intentoClave = clave
+        val ps = l.paradas()
+        pidiendoEta = alcance.launch {
+            val r = runCatching { kotlinx.coroutines.withContext(EnFondo) { Api.eta(codigo, yo.first, yo.second, ps.map { it.lat to it.lon }) } }.getOrNull()
+                ?.takeIf { it.seconds.size == ps.size }
+            if (r == null) { fallos++; return@launch }
+            fallos = 0
+            val base = System.currentTimeMillis()
+            if (GuiaViaje.viaje?.id == v.id) GuiaViaje.ponerEta(g.tramo, g.ultima, r.seconds.map { s -> s?.let { base + it * 1000L } }, r.basis == "model")
+        }
+    }
     override fun onBind(intent: Intent?): IBinder? = null
 
     @SuppressLint("MissingPermission")
@@ -311,6 +430,7 @@ class GuiaServicio : Service() {
         val aviso = GuiaViaje.actualizar(yo)
         val g = GuiaViaje.guia
         val nm = getSystemService(NotificationManager::class.java)
+        pedirEta(g, yo)
         if (g is Guia.Llegaste) {
             nm.notify(NOTI + 1, notificacion("Llegaste", it.legs.last().to.name, true, fija = false))
             // Se apagan el servicio y el GPS; la pantalla sigue mostrando «Llegaste» hasta que toques «Listo».
@@ -319,7 +439,8 @@ class GuiaServicio : Service() {
         }
         ajustarRitmo(g)
         val (t, d) = if (aviso == AvisoGuia.BAJA_AQUI) "Bájate aquí" to (GuiaViaje.paradaBajada ?: GuiaViaje.texto(it, g).second) else GuiaViaje.texto(it, g)
-        val clave = "$t|$d|${progresoTotal(it, g).second}|${g.tramoActual}"
+        val llegadaMin = GuiaViaje.llegadaEstimada(it)?.let { ms -> ms / 60_000 }
+        val clave = "$t|$d|${progresoTotal(it, g).second}|${g.tramoActual}|$llegadaMin"
         if (aviso != AvisoGuia.NINGUNO || clave != ultimaClave) {
             ultimaClave = clave
             nm.notify(NOTI, notificacion(t, d, aviso != AvisoGuia.NINGUNO, viaje = it, guia = g))
@@ -349,8 +470,8 @@ class GuiaServicio : Service() {
         val tramo = viaje?.let { v -> guia.tramoActual?.let { t -> v.legs.getOrNull(t) } }
         val bus = tramo?.takeIf { it.mode == "transit" } ?: viaje?.legs?.firstOrNull { it.mode == "transit" }
         val color = colorRuta(bus?.system)
-        val llegada = viaje?.let { v -> runCatching { java.time.OffsetDateTime.parse(v.end).toInstant().toEpochMilli() }.getOrNull() }
-        val sub = listOfNotNull(bus?.let { codigoVisible(it.code, it.headsign) }, viaje?.let { v -> "Llegas ${horaCorta(v.end)}" }).joinToString(" · ").ifEmpty { null }
+        val llegada = viaje?.let { v -> GuiaViaje.llegadaEstimada(v) }
+        val sub = listOfNotNull(bus?.let { codigoVisible(it.code, it.headsign) }, viaje?.let { v -> GuiaViaje.llegadaEstimada(v)?.let { ms -> "Llegas ${horaMs(ms)}" } }).joinToString(" · ").ifEmpty { null }
         val insignia = bus?.let { insignia(codigoVisible(it.code, it.headsign), color) }
         val chip = chipCorto(guia, llegada)
         if (Build.VERSION.SDK_INT >= 36 && viaje != null && fija) {
@@ -477,12 +598,15 @@ class GuiaServicio : Service() {
         return bmp
     }
 
+    private fun horaMs(ms: Long): String = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.of("America/Bogota")).toLocalTime().let { "%d:%02d".format(it.hour, it.minute) }
+
     /** La misma hora que en la app (hora() de ui/rutas/Comun.kt): «7:05», «18:40», en hora de Bogotá. */
     private fun horaCorta(iso: String): String = runCatching {
         java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.of("America/Bogota")).toLocalTime().let { "%d:%02d".format(it.hour, it.minute) }
     }.getOrDefault("")
 
     override fun onDestroy() {
+        alcance.cancel()
         soltarGps()
         super.onDestroy()
     }

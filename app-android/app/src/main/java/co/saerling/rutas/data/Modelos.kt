@@ -110,6 +110,9 @@ import kotlinx.serialization.Serializable
     val steps: List<Step> = emptyList(),
 )
 
+/** Respuesta de /api/eta: segundos hasta cada parada pedida (null = ya pasada o sin emparejar). */
+@Serializable data class EtaRes(val basis: String = "schedule", val asOf: String? = null, val seconds: List<Int?> = emptyList())
+
 @Serializable data class Itinerary(
     val id: String, val start: String, val end: String, val minutes: Int, val transfers: Int, val walkMetres: Int,
     val live: Boolean = false, val legs: List<Leg>,
