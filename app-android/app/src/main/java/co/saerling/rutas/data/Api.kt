@@ -69,7 +69,7 @@ object Api {
 
     private class Guardado(val cuerpo: String, val en: Long)
     /** Últimas respuestas, hasta ~4 MB en total (se mide por la longitud del cuerpo; la menos usada sale primero). */
-    private val memoria = object : android.util.LruCache<String, Guardado>(2 * 1024 * 1024) // en caracteres (2 bytes): ~4 MB {
+    private val memoria = object : android.util.LruCache<String, Guardado>(2 * 1024 * 1024) { // en caracteres (2 bytes): ~4 MB
         override fun sizeOf(key: String, value: Guardado) = value.cuerpo.length.coerceAtLeast(1)
     }
     /** Una petición en curso y cuántas pantallas la esperan: si dos piden lo mismo a la vez, viaja una sola. */
