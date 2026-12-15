@@ -61,8 +61,32 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                 pila.clear(); pestana = Pestana.Ir
                 if (lugar != null) Planeador.hasta = lugar else Avisos.mostrar(if (a == "casa") "Primero guarda tu casa en Ir" else "Primero guarda tu trabajo en Ir")
             }
+            // La notificación del viaje en curso: abre su guía (o Ir, si ya terminó).
+            "viaje" -> {
+                pila.clear()
+                val v = co.saerling.rutas.data.GuiaViaje.viaje
+                if (v != null) pila.add(Capa.Viaje(v)) else pestana = Pestana.Ir
+            }
+            // «¿Te subiste a un bus?»: sin páginas encima, la tarjeta de abordaje queda a la vista sobre la barra.
+            "abordaje" -> pila.clear()
+            // Recordatorio de salida: el viaje por su id (el que guías o uno de los planeados); si no está, el viaje en
+            // curso o la pestaña Ir.
+            "viaje_id" -> {
+                val id = Atajo.viajeId
+                Atajo.viajeId = null
+                pila.clear()
+                val guiado = co.saerling.rutas.data.GuiaViaje.viaje
+                val r = Planeador.resultado
+                val v = guiado?.takeIf { it.id == id }
+                    ?: r?.let { res -> (res.itineraries + listOfNotNull(res.walk)).firstOrNull { it.id == id } }
+                    ?: guiado
+                if (v != null) pila.add(Capa.Viaje(v)) else pestana = Pestana.Ir
+            }
         }
     }
+    // El bus elegido en la tarjeta de abordaje: vive aquí, fuera de la tarjeta animada, para que «¿Dónde te bajas?» no
+    // se cierre solo si la detección cambia mientras eliges.
+    var busElegido by remember { mutableStateOf<co.saerling.rutas.data.Bus?>(null) }
     BackHandler(pila.isNotEmpty()) { volver() }
     BackHandler(pila.isEmpty() && pestana != Pestana.Cerca) { pestana = Pestana.Cerca }
 
@@ -84,7 +108,12 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                 targetState = pestana, label = "pestanas",
                 modifier = Modifier.graphicsLayer {
                     val r = retroceso.value
-                    if (r > 0f) { val e = 1f - 0.08f * r; scaleX = e; scaleY = e; alpha = 1f - 0.55f * r }
+                    if (r > 0f) {
+                        val e = 1f - 0.08f * r; scaleX = e; scaleY = e
+                        // Terminada la transición, una página opaca tapa la pestaña entera: no se dibuja (alpha 0), salvo
+                        // durante el gesto atrás, que encoge la página y deja ver los bordes de lo de debajo.
+                        alpha = if (tapado && r >= 0.999f && GestoAtras.progreso <= 0f) 0f else 1f - 0.55f * r
+                    }
                 },
                 transitionSpec = {
                     val derecha = targetState.ordinal >= initialState.ordinal
@@ -128,7 +157,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                     null -> Unit
                     is Capa.Paradero -> ParaderoScreen(c.id, abrir, volver)
                     is Capa.Ruta -> RutaScreen(c.id, abrir, volver)
-                    is Capa.Viaje -> ViajeScreen(c.it, volver)
+                    is Capa.Viaje -> ViajeScreen(c.it, volver) { verOtrasSalidas(c.it); pila.clear(); pestana = Pestana.Ir }
                     Capa.Personalizacion -> PersonalizacionScreen(almacen, volver)
                     Capa.BibliotecaFx -> co.saerling.rutas.fx.BibliotecaFxPantalla(remember { catalogoRutas() }, volver)
                     Capa.Tarjeta -> TarjetaScreen(volver)
@@ -146,7 +175,8 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                 (co.saerling.rutas.data.Abordaje.estado == co.saerling.rutas.data.Abordaje.Estado.PREGUNTA || co.saerling.rutas.data.Abordaje.estado == co.saerling.rutas.data.Abordaje.Estado.SEGURO),
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 86.dp),
             enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
-        ) { TarjetaAbordaje() }
+        ) { TarjetaAbordaje { busElegido = it } }
+        busElegido?.let { b -> DondeTeBajas(b) { busElegido = null } }
         // Viaje en curso: siempre a un toque, encima de la barra (como la navegación de Google Maps o Moovit).
         val enViaje = co.saerling.rutas.data.GuiaViaje.viaje
         AnimatedVisibility(
@@ -190,7 +220,28 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
 /** Lo que pidió un atajo del ícono; RutasApp lo atiende y lo borra. */
 object Atajo {
     var pedido by androidx.compose.runtime.mutableStateOf<String?>(null)
-    fun pedir(i: android.content.Intent?) { i?.getStringExtra("atajo")?.let { pedido = it } }
+    /** Con «viaje_id»: el id del viaje del recordatorio (extra «viaje»). */
+    var viajeId: String? = null
+    fun pedir(i: android.content.Intent?) {
+        if (i == null) return
+        val a = i.getStringExtra("atajo") ?: return
+        if (a == "viaje_id") viajeId = i.getStringExtra("viaje")
+        pedido = a
+    }
+}
+
+/**
+ * «Ver próximas salidas» desde un viaje cuyo bus ya salió: vuelve a planear al mismo destino desde ahora. Si el
+ * planeador ya apunta ahí (o cerca), se conserva; si no, el destino sale del final del viaje.
+ */
+private fun verOtrasSalidas(it: co.saerling.rutas.data.Itinerary) {
+    val fin = it.legs.lastOrNull()?.to ?: return
+    val h = Planeador.hasta
+    if (h == null || metrosEntre(h.lat to h.lon, fin.lat to fin.lon) > 150) {
+        Planeador.hasta = co.saerling.rutas.data.Place("fin-${it.id}", fin.name, null, "place", fin.lat, fin.lon)
+    }
+    Planeador.dentroDe = 0; Planeador.franja = null; Planeador.llegarA = false
+    Planeador.refrescar++
 }
 
 /** La barra del viaje que estás haciendo: qué toca ahora y un toque para volver a la guía. */

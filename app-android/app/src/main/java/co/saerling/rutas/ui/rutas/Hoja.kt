@@ -1,6 +1,11 @@
 package co.saerling.rutas.ui.rutas
 
 import androidx.compose.animation.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -56,6 +61,9 @@ fun MapaConHoja(
     val alcance = rememberCoroutineScope()
     val hoja = estado.bottomSheetState
     val escondida = hoja.targetValue == SheetValue.Hidden
+    // Con la hoja llena, «atrás» primero la baja a media altura; después ya cierra la página.
+    // Solo la hoja visible: la de Cerca sigue compuesta bajo las páginas y no debe ganarles el atrás.
+    BackHandler(hoja.currentValue == SheetValue.Expanded && (onBack != null || !TapaMapa.activa)) { alcance.launch { hoja.partialExpand() } }
     BottomSheetScaffold(
         scaffoldState = estado,
         sheetPeekHeight = asomoDp,
@@ -65,7 +73,9 @@ fun MapaConHoja(
         sheetDragHandle = {
             // Tocar la manija la baja un escalón: de llena a media, de media a escondida (mapa entero).
             Box(
-                Modifier.fillMaxWidth().height(28.dp).pressable {
+                Modifier.fillMaxWidth().height(28.dp)
+                    .semantics { contentDescription = "Bajar la hoja"; role = Role.Button }
+                    .pressable {
                     Tacto.tic()
                     alcance.launch { if (hoja.currentValue == SheetValue.Expanded) hoja.partialExpand() else hoja.hide() }
                 },

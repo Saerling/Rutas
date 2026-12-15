@@ -73,8 +73,16 @@ class Linea(val puntos: List<LngLat>) {
     }
 }
 
-/** Un bus en el mapa en este instante. */
-class BusDibujado(val id: String, val en: LngLat, val rumbo: Double, val codigo: String?, val sistema: String?, val viejo: Boolean = false)
+/**
+ * Un bus en el mapa en este instante. Las cadenas fijas del bus ([sistemaClave], [etiqueta], [icono]) llegan ya hechas
+ * desde su pista (se arman una vez por reporte, no en cada cuadro): así el bucle del mapa no crea basura por cuadro.
+ */
+class BusDibujado(
+    val id: String, val en: LngLat, val rumbo: Double, val codigo: String?, val sistema: String?, val viejo: Boolean = false,
+    val sistemaClave: String = BusesEnMovimiento.claveSistema(sistema),
+    val etiqueta: String = "etq|${sistema.orEmpty()}|${codigo.orEmpty()}",
+    val icono: String = BusesEnMovimiento.icono(sistema),
+)
 
 /**
  * El movimiento de los buses entre reportes. [reportar] se llama con cada lista nueva del servidor y
@@ -87,7 +95,12 @@ class BusesEnMovimiento {
         val desde: LngLat?, val acomodoAt: Long, val codigo: String?, val sistema: String?,
         /** El camino propio del bus (su recorrido por las calles, del servidor): manda sobre las líneas del mapa. */
         val propia: Linea? = null,
-    )
+    ) {
+        /** Cadenas fijas del bus para el mapa: se arman una vez por reporte. */
+        val sistemaClave: String = BusesEnMovimiento.claveSistema(sistema)
+        val etiqueta: String = "etq|${sistema.orEmpty()}|${codigo.orEmpty()}"
+        val icono: String = BusesEnMovimiento.icono(sistema)
+    }
     /** Dónde se dibujó cada bus en el último cuadro: con un camino nuevo, sigue desde ahí sin saltar. */
     private val dibujados = HashMap<String, LngLat>()
 
@@ -137,7 +150,8 @@ class BusesEnMovimiento {
             val final = if (quieto || antes == null) rumbo else girar(antes, rumbo, segundos)
             rumbos[id] = final
             dibujados[id] = en
-            BusDibujado(id, en, final, p.codigo, p.sistema, viejo = ahora - p.fixAt > VIEJO_MS * 0.75)
+            BusDibujado(id, en, final, p.codigo, p.sistema, viejo = ahora - p.fixAt > VIEJO_MS * 0.75,
+                sistemaClave = p.sistemaClave, etiqueta = p.etiqueta, icono = p.icono)
         }
     }
 
@@ -279,6 +293,8 @@ class BusesEnMovimiento {
          */
         const val CUADRO_MS = 50L
         const val CUADRO_LLENO_MS = 66L
+        /** Con el mapa alejado (zoom < 13) un bus avanza menos de un píxel en 100 ms: diez cuadros por segundo bastan. */
+        const val CUADRO_LEJOS_MS = 100L
         const val MUCHOS = 150
         const val QUIETO_MS = 1_000L
 
@@ -294,18 +310,25 @@ class BusesEnMovimiento {
          * (design/buses.py). [relativo] es el rumbo del bus menos el del mapa.
          */
         fun iconoLado(sistema: String?, relativo: Double): String {
-            val s = if (sistema != null && sistema in SISTEMAS) sistema else "other"
             val t = Math.round(((relativo % 360 + 360) % 360) / (360.0 / GIROS)).toInt() % GIROS
-            return "bus3d_${s}_t%02d".format(t)
+            return (LADOS[claveSistema(sistema)] ?: LADOS.getValue("other"))[t]
         }
         const val GIROS = 32
+
+        /** El sistema tal como lo nombran los íconos («other» si no se conoce). */
+        fun claveSistema(sistema: String?): String = if (sistema != null && sistema in SISTEMAS) sistema else "other"
+
+        /** Los 32 nombres de dibujo de lado de cada sistema, hechos una sola vez (antes, un format() por bus y cuadro). */
+        private val LADOS: Map<String, Array<String>> = SISTEMAS.keys.associateWith { s -> Array(GIROS) { t -> "bus3d_${s}_t%02d".format(t) } }
+        /** El nombre del ícono visto desde arriba de cada sistema. */
+        private val ICONOS: Map<String, String> = SISTEMAS.keys.associateWith { s -> "bus-$s" }
 
         /** Carga un dibujo de lado de assets/buses3d (están a 2x: se marcan xhdpi para que salgan a su tamaño). */
         fun lado(c: Context, id: String): Bitmap? = runCatching {
             c.assets.open("buses3d/$id.png").use { BitmapFactory.decodeStream(it) }.also { it.density = DisplayMetrics.DENSITY_XHIGH }
         }.getOrNull()
 
-        fun icono(sistema: String?): String = "bus-${if (sistema != null && sistema in SISTEMAS) sistema else "other"}"
+        fun icono(sistema: String?): String = ICONOS[claveSistema(sistema)] ?: "bus-other"
 
         /** Los PNG vienen a 3x: se marcan como xxhdpi para que MapLibre los dibuje a su tamaño real. */
         fun imagen(c: Context, sistema: String): Bitmap =

@@ -73,9 +73,8 @@ fun TarjetaScreen(onBack: () -> Unit) {
     var leidaA by remember { mutableStateOf<String?>(null) }
     var sinTarjeta by remember { mutableStateOf(false) }
     val conNfc = actividad != null && TuLlave.tieneNfc(actividad)
-    // El NFC se puede encender desde los ajustes rápidos sin salir: se revisa cada segundo.
-    var activo by remember { mutableStateOf(actividad != null && TuLlave.disponible(actividad)) }
-    LaunchedEffect(Unit) { while (true) { activo = actividad != null && TuLlave.disponible(actividad); kotlinx.coroutines.delay(1000) } }
+    // El NFC se puede encender desde los ajustes rápidos sin salir: Android avisa cada cambio (sin sondear cada segundo).
+    val activo by remember(ctx) { TuLlave.nfcActivo(ctx) }.collectAsState(initial = actividad != null && TuLlave.disponible(actividad))
     LaunchedEffect(intento, activo) {
         if (actividad == null || !activo) return@LaunchedEffect
         estado = null; sinTarjeta = false
@@ -125,7 +124,12 @@ fun TarjetaScreen(onBack: () -> Unit) {
                             Text("Activa el NFC", style = LectorType.Hero, color = LectorColors.Text, modifier = Modifier.padding(top = 10.dp))
                             Text("Está en los ajustes rápidos del celular. Apenas lo enciendas, empezamos a leer.", style = LectorType.Body, color = LectorColors.Muted)
                             Spacer(Modifier.height(16.dp))
-                            BotonExpresivo("Abrir ajustes de NFC", Icons.Rounded.Settings, { ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }, estilo = EstiloBoton.RELLENO)
+                            BotonExpresivo("Abrir ajustes de NFC", Icons.Rounded.Settings, {
+                                // Algunos teléfonos no tienen esa pantalla: se prueba la de conexiones y, si no, se avisa.
+                                runCatching { ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+                                    .recoverCatching { ctx.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+                                    .onFailure { Avisos.mostrar("Activa el NFC desde los ajustes rápidos del celular") }
+                            }, estilo = EstiloBoton.RELLENO)
                         }
                         "Ok" -> (estado as? TuLlave.Lectura.Ok)?.let { Resultado(it.t, leidaA) { intento++ } }
                         "NoEsTuLlave" -> Fallo("No es una TuLlave", "Esa tarjeta no respondió como una TuLlave. Prueba con tu tarjeta de TransMilenio.", "Leer otra vez") { intento++ }

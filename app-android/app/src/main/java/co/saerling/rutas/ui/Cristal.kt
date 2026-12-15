@@ -79,7 +79,7 @@ fun Modifier.raizCristal(estado: EstadoCristal): Modifier {
 
 // ───── Liquid glass (estilo Apple) ─────
 // Sobre el fondo ya desenfocado, un shader AGSL (Android 13+) hace de lente: cerca del borde la imagen se curva hacia
-// dentro (refracción, con una pizca de aberración cromática), la saturación sube y un brillo especular recorre el
+// dentro (refracción), la saturación sube y un brillo especular recorre el
 // canto, más fuerte arriba a la izquierda (donde «da» la luz) y con un rebote tenue abajo a la derecha. Usa las
 // utilidades de AGSL de Mochy (ui/mochy/AgslShader.kt). En Android 12 queda el desenfoque y los brillos dibujados;
 // en 8–11, el tinte.
@@ -115,11 +115,8 @@ half4 main(float2 p) {
     float t = clamp(-d / band, 0.0, 1.0);
     float k = (1.0 - t) * (1.0 - t);
     float2 off = n * k * refract;
+    // Una sola muestra por píxel (antes, tres para la aberración cromática: triplicaba el costo de la lente).
     half4 col = content.eval(p + off);
-    half4 cr = content.eval(p + off * 1.12);
-    half4 cb = content.eval(p + off * 0.88);
-    col.r = cr.r;
-    col.b = cb.b;
     // Más saturación (el «vibrancy» del cristal de Apple).
     float l = dot(float3(col.rgb), float3(0.2126, 0.7152, 0.0722));
     col.rgb = half3(mix(float3(l), float3(col.rgb), sat));
@@ -154,8 +151,8 @@ private class LenteLiquida {
     }
 }
 
-/** Grano: un mosaico de 64×64 píxeles medio claros, medio oscuros, repetido. Se crea una vez. */
-private val GranoBrush: ShaderBrush by lazy {
+/** Grano: un mosaico de 64×64 píxeles medio claros, medio oscuros, repetido. Se crea una vez (también lo usa fx.noise). */
+internal val GranoBrush: ShaderBrush by lazy {
     val r = java.util.Random(0x6A55)
     val n = 64
     val pixeles = IntArray(n * n) {
@@ -201,7 +198,8 @@ fun FondoCristal(
     // de superficie) o sólido (sin desenfoque).
     val estilo = Aspecto.superficie
     val desenfoca = hayDesenfoque && estilo != Superficie.SOLIDO
-    val radioReal = if (estilo == Superficie.LIQUIDO) radio * 1.3f else radio
+    // Un 15 % menos de desenfoque que antes: se ve igual de lechoso y el blur (lo caro del cristal) cuesta menos.
+    val radioReal = (if (estilo == Superficie.LIQUIDO) radio * 1.3f else radio) * 0.85f
     val tinteReal = when (estilo) {
         Superficie.SOLIDO -> LectorColors.Cristal
         Superficie.LIQUIDO -> tinte.copy(alpha = tinte.alpha * 0.55f)

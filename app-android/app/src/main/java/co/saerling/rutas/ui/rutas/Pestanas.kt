@@ -40,8 +40,15 @@ import co.saerling.rutas.ui.*
 import co.saerling.rutas.fx.inclinar
 import co.saerling.rutas.ui.mochy.SwipeAction
 import co.saerling.rutas.ui.mochy.SwipeActionsBox
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalTime
 
@@ -51,6 +58,20 @@ import java.time.LocalTime
 object CapasMapa {
     var buses by mutableStateOf(true)
     var trafico by mutableStateOf(true)
+}
+
+/**
+ * Al inicio de cada vuelta de un sondeo de Cerca: si una página tapa la pestaña, espera a que se cierre (no se gastan
+ * datos ni batería en lo que no se ve).
+ */
+private suspend fun esperarSinTapa() {
+    if (TapaMapa.activa) androidx.compose.runtime.snapshotFlow { TapaMapa.activa }.first { !it }
+}
+
+/** Una posición redondeada a una cuadrícula de ~15 m: Cerca no se recompone con cada lectura del GPS. */
+private fun aCuadricula(p: Pair<Double, Double>): Pair<Double, Double> {
+    val paso = 0.000135
+    return Math.round(p.first / paso) * paso to Math.round(p.second / paso) * paso
 }
 
 /** Sistemas que se toman en estación o portal (y sus alimentadores), frente al SITP de la calle. */
@@ -64,7 +85,9 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
         if (!Ubicacion.tienePermiso(ctx)) Avisos.mostrar("Sin permiso de ubicación: mueve el mapa para ver paraderos")
     }
     LaunchedEffect(Unit) { Ubicacion.empezar(ctx) }
-    val yo = Ubicacion.actual
+    // La posición, redondeada a ~15 m: cada lectura del GPS ya no recompone la pestaña entera. El punto azul del mapa
+    // sí lee la posición exacta, dentro de su propia lambda (solo se recompone el mapa).
+    val yo by remember { derivedStateOf { Ubicacion.actual?.let(::aCuadricula) } }
     val punto = yo?.takeIf { Ubicacion.enBogota(it.first, it.second) }
     // Zona elegida moviendo el mapa ("Buscar en esta zona"); si no, donde estás.
     var zona by remember { mutableStateOf<Pair<Double, Double>?>(null) }
@@ -74,25 +97,28 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     var intento by remember { mutableIntStateOf(0) }
     var cerca by remember { mutableStateOf<List<Stop>?>(null) }
     var error by remember { mutableStateOf(false) }
-    var feed by remember { mutableStateOf<Feed?>(null) }
     LaunchedEffect(clave, intento) {
         val p = base ?: return@LaunchedEffect
         error = false
-        runCatching { Api.cerca(p.first, p.second).stops }.onSuccess { cerca = it }.onFailure { error = true }
+        runCatching { Api.cerca(p.first, p.second).stops }.onSuccess { cerca = it }.onFailure { if (it is CancellationException) throw it; error = true }
     }
-    LaunchedEffect(Unit) { while (true) { feed = runCatching { Api.salud().feed }.getOrNull(); delay(60_000) } }
     var alertasVivo by remember { mutableStateOf<List<Alert>>(emptyList()) }
     var boletines by remember { mutableStateOf<List<Boletin>>(emptyList()) }
-    LaunchedEffect(Unit) { while (true) { runCatching { Api.novedades().alerts }.onSuccess { alertasVivo = it }; delay(5 * 60_000) } }
-    LaunchedEffect(Unit) { while (true) { runCatching { Api.noticias().bulletins }.onSuccess { boletines = it }; delay(15 * 60_000) } }
+    LaunchedEffect(Unit) { while (true) { esperarSinTapa(); runCatching { Api.novedades().alerts }.onSuccess { alertasVivo = it }; delay(5 * 60_000) } }
+    LaunchedEffect(Unit) { while (true) { esperarSinTapa(); runCatching { Api.noticias().bulletins }.onSuccess { boletines = it }; delay(15 * 60_000) } }
     val novedades = alertasVivo.size
-    // Lo que toca tus rutas o estaciones: en vivo, y boletines de los últimos 4 días.
-    val hace4 = java.time.LocalDate.now().minusDays(4).toString()
-    val tuyas = alertasVivo.mapNotNull { a -> MisRutas.afectadas(a.routes).takeIf { it.isNotEmpty() }?.let { Triple("a" + a.id, a.title.ifBlank { "Novedad del servicio" }, it) } } +
-        boletines.filter { (it.date ?: "") >= hace4 }.mapNotNull { b ->
-            val r = MisRutas.afectadas(b.routes) + MisRutas.estacionesAfectadas(b.stations)
-            if (r.isEmpty()) null else Triple("b" + b.id, b.title, r)
+    // Lo que toca tus rutas o estaciones: en vivo, y boletines de los últimos 4 días. Se recalcula solo cuando cambian
+    // las novedades, los boletines o tus rutas (no en cada recomposición).
+    val tuyas by remember {
+        derivedStateOf {
+            val hace4 = java.time.LocalDate.now().minusDays(4).toString()
+            alertasVivo.mapNotNull { a -> MisRutas.afectadas(a.routes).takeIf { it.isNotEmpty() }?.let { Triple("a" + a.id, a.title.ifBlank { "Novedad del servicio" }, it) } } +
+                boletines.filter { (it.date ?: "") >= hace4 }.mapNotNull { b ->
+                    val r = MisRutas.afectadas(b.routes) + MisRutas.estacionesAfectadas(b.stations)
+                    if (r.isEmpty()) null else Triple("b" + b.id, b.title, r)
+                }
         }
+    }
     LaunchedEffect(tuyas.map { it.first }) {
         tuyas.forEach { (id, titulo, rutas) -> MisRutas.avisar(ctx, id, "Afecta ${rutas.take(3).joinToString(", ")}", titulo) }
     }
@@ -103,7 +129,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     LaunchedEffect(claveBuses, CapasMapa.buses || CapasMapa.trafico) {
         val c = centroBuses ?: return@LaunchedEffect
         if (!CapasMapa.buses && !CapasMapa.trafico) { vivos = null; return@LaunchedEffect }
-        while (true) { runCatching { Api.vehiculos(c.first, c.second, 1800) }.onSuccess { n ->
+        while (true) { esperarSinTapa(); runCatching { Api.vehiculos(c.first, c.second, 1800) }.onSuccess { n ->
             // Una instancia nueva del servidor aún no ha medido velocidades: se conserva la última medición.
             val previo = vivos
             vivos = if (n.traffic.level == null && previo?.traffic?.level != null) n.copy(traffic = previo.traffic) else n
@@ -111,9 +137,9 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     }
     // Tráfico de TomTom (si el servidor tiene la clave): calles coloreadas e incidentes; si no, el de los buses.
     var incid by remember { mutableStateOf<Incidentes?>(null) }
-    LaunchedEffect(CapasMapa.trafico) { if (CapasMapa.trafico) while (true) { runCatching { Api.incidentes() }.onSuccess { incid = it }; delay(10 * 60_000) } }
+    LaunchedEffect(CapasMapa.trafico) { if (CapasMapa.trafico) while (true) { esperarSinTapa(); runCatching { Api.incidentes() }.onSuccess { incid = it }; delay(10 * 60_000) } }
     val tomtom = incid?.source != null
-    val incidCerca = base?.let { b -> incid?.incidents.orEmpty().filter { Ubicacion.metros(it.lat to it.lon, b) < 2500 } }.orEmpty()
+    val incidCerca = remember(incid, base) { base?.let { b -> incid?.incidents.orEmpty().filter { Ubicacion.metros(it.lat to it.lon, b) < 2500 } }.orEmpty() }
     var tocado by remember { mutableStateOf<String?>(null) }
     var siguiendo by remember { mutableStateOf(false) }
     val busesMapa = if (CapasMapa.buses && vivos?.feed?.live == true) vivos!!.buses else emptyList()
@@ -121,19 +147,29 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     LaunchedEffect(bus == null) { if (bus == null) siguiendo = false }
     // Próximas salidas de los paraderos más cercanos, juntas por ruta (como la app Transit).
     var salidas by remember { mutableStateOf<List<Pair<Stop, Arrival>>?>(null) }
+    // El estado del feed en vivo sale de lo que ya se consulta (los buses o los paraderos cercanos); /health solo se
+    // pide mientras ninguna de las dos lo trae.
+    var feedParaderos by remember { mutableStateOf<Feed?>(null) }
     LaunchedEffect(cerca) {
         val lista = cerca?.take(5) ?: return@LaunchedEffect
         salidas = null
         while (true) {
-            val todas = kotlinx.coroutines.coroutineScope {
-                lista.map { s -> async { runCatching { Api.paradero(s.id) }.getOrNull()?.arrivals.orEmpty().map { s to it } } }.map { it.await() }.flatten()
+            esperarSinTapa()
+            val detalles = kotlinx.coroutines.coroutineScope {
+                lista.map { s -> async { s to runCatching { Api.paradero(s.id) }.getOrNull() } }.map { it.await() }
             }
+            detalles.firstNotNullOfOrNull { it.second?.feed }?.let { feedParaderos = it }
+            val todas = detalles.flatMap { (s, d) -> d?.arrivals.orEmpty().map { s to it } }
             salidas = todas.filter { (it.second.minutes ?: 999) <= 60 }.groupBy { it.second.code }.values
                 .map { g -> g.minWith(compareBy({ it.second.minutes ?: 999 }, { it.first.distanceM ?: 9e9 })) }
                 .sortedWith(compareBy({ (it.first.distanceM ?: 0.0) / 80 + (it.second.minutes ?: 99) }))
             delay(45_000)
         }
     }
+    var feedSalud by remember { mutableStateOf<Feed?>(null) }
+    val sinFeed = vivos == null && feedParaderos == null
+    LaunchedEffect(sinFeed) { if (sinFeed) while (true) { esperarSinTapa(); runCatching { Api.salud().feed }.onSuccess { feedSalud = it }; delay(60_000) } }
+    val feed = vivos?.feed ?: feedParaderos ?: feedSalud
     val gpsApagado = Ubicacion.permiso && yo == null && !Ubicacion.gpsEncendido(ctx)
     val saludo = when (LocalTime.now().hour) { in 5..11 -> "Buenos días"; in 12..18 -> "Buenas tardes"; else -> "Buenas noches" }
 
@@ -145,9 +181,11 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
         resumen = "Paraderos y buses cerca",
         fijo = bus?.let { b -> { TarjetaBus(b, siguiendo, { siguiendo = !siguiendo; Tacto.alternar(siguiendo) }, verRuta = b.routeId?.let { r -> { abrir(Capa.Ruta(r)) } }) { tocado = null } } },
         mapa = { abajo, pedido ->
+            // La posición exacta solo aquí: un fix nuevo recompone el mapa, no la pestaña.
+            val exacto = Ubicacion.actual?.takeIf { Ubicacion.enBogota(it.first, it.second) }
             Mapa(
                 Modifier.fillMaxSize(), principal = true, centro = base ?: Ubicacion.BOGOTA, zoom = if (base != null) 15.5 else 11.5,
-                puntos = cerca.orEmpty().take(25).map { PuntoMapa(it.id, it.lat, it.lon, it.kind == "station") }, yo = punto,
+                puntos = cerca.orEmpty().take(25).map { PuntoMapa(it.id, it.lat, it.lon, it.kind == "station") }, yo = exacto,
                 encuadrar = if (zona != null) emptyList() else listOfNotNull(punto) + cerca.orEmpty().take(6).map { it.lat to it.lon },
                 alTocarPunto = { id -> abrir(Capa.Paradero(id)) },
                 alMover = { c -> centroMapa = c },
@@ -158,7 +196,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                 alTocarBus = { tocado = it; Tacto.tic() },
                 resaltado = tocado,
                 seguir = null, seguirId = if (siguiendo) bus?.id else null,
-                abajo = abajo, pedido = pedido, centrarEn = punto,
+                abajo = abajo, pedido = pedido, centrarEn = exacto,
             )
         },
         sobreMapa = {
@@ -182,8 +220,12 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
         contenido = {
             item("saludo") {
                 Column(Modifier.padding(horizontal = Margen)) {
-                    Text(saludo, style = LectorType.Hero, color = LectorColors.Text)
-                    Spacer(Modifier.height(8.dp))
+                    Text(saludo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted)
+                    Spacer(Modifier.height(10.dp))
+                    // «¿Para dónde vas?»: abre Ir con el destino ya en edición (como la barra de Google Maps o Moovit).
+                    BuscadorDestino { Planeador.editarDestino = true; abrir(Capa.IrA) }
+                    AccesosDestino(abrir)
+                    Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         EstadoDatos(feed)
                         val n = vivos?.buses?.size
@@ -201,7 +243,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                     }
                     tuyas.take(3).forEach { (_, titulo, rutas) ->
                         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Insignia(rutas.first(), null)
+                            Insignia(codigoVisible(rutas.first()), null)
                             Spacer(Modifier.width(8.dp))
                             Text(titulo, style = LectorType.Label, color = LectorColors.Text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
@@ -218,8 +260,8 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                 else if (sal.isEmpty()) item("sal-v") { Text("No hay salidas en la próxima hora en los paraderos cercanos.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(horizontal = Margen)) }
                 else {
                     val (tm, sitp) = sal.partition { esTransMilenio(it.second.system) }
-                    if (sitp.isNotEmpty()) item("sal-sitp") { GrupoSalidas("SITP", Color(0xFF2F6FC6), sitp, abrir) }
-                    if (tm.isNotEmpty()) item("sal-tm") { GrupoSalidas("TransMilenio y alimentadores", Color(0xFFD7262C), tm, abrir) }
+                    if (sitp.isNotEmpty()) item("sal-sitp") { GrupoSalidas("SITP", colorSistema("zonal_urbano"), sitp, abrir) }
+                    if (tm.isNotEmpty()) item("sal-tm") { GrupoSalidas("TransMilenio y alimentadores", colorSistema("troncal"), tm, abrir) }
                 }
             }
             // Sin nada guardado, lo que más sirve es guardar el paradero donde estás: así sus buses salen aquí al abrir la app.
@@ -237,8 +279,9 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
             if (Guardados.paraderos.isNotEmpty()) {
                 item("guardados-t") { Seccion("Tus paraderos") }
                 item("guardados") {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Margen), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Guardados.paraderos.forEach { g -> TarjetaGuardado(g) { abrir(Capa.Paradero(g.id)) } }
+                    // Perezosa: con muchos guardados solo se componen (y consultan) los que se ven.
+                    LazyRow(contentPadding = PaddingValues(horizontal = Margen), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        itemsIndexed(Guardados.paraderos, key = { i, g -> "g$i-${g.id}" }) { _, g -> TarjetaGuardado(g) { abrir(Capa.Paradero(g.id)) } }
                     }
                 }
             }
@@ -276,6 +319,53 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
             }
         },
     )
+}
+
+/** La píldora grande de Cerca, «¿Para dónde vas?» (maqueta v10): al tocarla abre Ir con el destino en edición. */
+@Composable
+private fun BuscadorDestino(alTocar: () -> Unit) {
+    val forma = SuaveShape(26.dp)
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).clip(forma).background(LectorColors.Card).border(1.dp, LectorColors.Linea, forma)
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .pressable { Tacto.tic(); alTocar() }.padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = LectorColors.Muted, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Text("¿Para dónde vas?", style = LectorType.Section, color = LectorColors.Muted, maxLines = 1)
+    }
+}
+
+/** Casa, Trabajo y los últimos destinos, como chips bajo la píldora: un toque y ya planea el viaje en Ir. */
+@Composable
+private fun AccesosDestino(abrir: (Capa) -> Unit) {
+    val casa = Guardados.casa
+    val trabajo = Guardados.trabajo
+    val recientes = Guardados.recientes.filter { r -> r.id != casa?.id && r.id != trabajo?.id }.take(3)
+    if (casa == null && trabajo == null && recientes.isEmpty()) return
+    fun ir(p: Place) { Tacto.tic(); Planeador.hasta = p; abrir(Capa.IrA) }
+    Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        casa?.let { c -> ChipDestino(Icons.Rounded.Home, "Casa") { ir(c) } }
+        trabajo?.let { t -> ChipDestino(Icons.Rounded.Work, "Trabajo") { ir(t) } }
+        recientes.forEach { r -> ChipDestino(Icons.Rounded.History, r.name) { ir(r) } }
+    }
+}
+
+@Composable
+private fun ChipDestino(icono: ImageVector, texto: String, onClick: () -> Unit) {
+    val forma = SuaveShape(16.dp)
+    Row(
+        Modifier.clip(forma).background(LectorColors.Card).border(1.dp, LectorColors.Linea, forma)
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .pressable(onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icono, null, tint = LectorColors.Muted, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(texto, style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+    }
 }
 
 @Composable
@@ -319,7 +409,7 @@ private fun GrupoSalidas(titulo: String, color: Color, lista: List<Pair<Stop, Ar
         val vista = if (todas) lista else lista.take(5)
         vista.forEach { (s, a) ->
             Row(Modifier.fillMaxWidth().clip(SuaveShape(14.dp)).pressable { Tacto.tic(); abrir(Capa.Paradero(s.id)) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.widthIn(min = 66.dp)) { Insignia(a.code, a.system) }
+                Box(Modifier.widthIn(min = 66.dp)) { Insignia(codigoVisible(a.code, a.name), a.system) }
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                     Text(a.name.ifBlank { a.code }, style = LectorType.Body.copy(fontWeight = FontWeight.Medium), color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text(listOfNotNull(s.name, s.distanceM?.let { "${(it / 80).toInt().coerceAtLeast(1)} min a pie" }).joinToString(" · "), style = LectorType.Label, color = LectorColors.Muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -344,13 +434,13 @@ fun EsperasActivas() {
         }
         Vigia.esperas.toList().forEach { e ->
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Insignia(e.codigo, e.sistema)
+                Insignia(codigoVisible(e.codigo), e.sistema)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(e.nombre, style = LectorType.Label, color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text(Vigia.faltan[e.clave]?.let { "Llega en $it min · avisamos a los ${e.antes}" } ?: "Consultando…", style = LectorType.Label, color = LectorColors.Muted)
                 }
-                Box(Modifier.size(36.dp).clip(SuaveShape(12.dp)).background(LectorColors.PillFill).pressable { Tacto.alternar(false); Vigia.quitar(ctx, e.clave); Avisos.mostrar("Ya no te avisamos del ${e.codigo}") }, Alignment.Center) {
-                    Icon(Icons.Rounded.NotificationsOff, "Ya no me avises del ${e.codigo}", tint = LectorColors.Text, modifier = Modifier.size(18.dp))
+                Box(Modifier.size(36.dp).clip(SuaveShape(12.dp)).background(LectorColors.PillFill).pressable { Tacto.alternar(false); Vigia.quitar(ctx, e.clave); Avisos.mostrar("Ya no te avisamos del ${codigoVisible(e.codigo)}") }, Alignment.Center) {
+                    Icon(Icons.Rounded.NotificationsOff, "Ya no me avises del ${codigoVisible(e.codigo)}", tint = LectorColors.Text, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -424,7 +514,7 @@ private fun EstadoDatos(feed: Feed?) {
 @Composable
 private fun TarjetaGuardado(g: ParaderoGuardado, onClick: () -> Unit) {
     var detalle by remember { mutableStateOf<StopDetail?>(null) }
-    LaunchedEffect(g.id) { while (true) { runCatching { Api.paradero(g.id) }.onSuccess { detalle = it }; delay(30_000) } }
+    LaunchedEffect(g.id) { while (true) { esperarSinTapa(); runCatching { Api.paradero(g.id) }.onSuccess { detalle = it }; delay(30_000) } }
     Tarjeta(Modifier.width(220.dp), onClick = onClick) {
         Text(g.nombre, style = LectorType.Section, color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Spacer(Modifier.height(10.dp))
@@ -432,7 +522,7 @@ private fun TarjetaGuardado(g: ParaderoGuardado, onClick: () -> Unit) {
         if (proximos.isEmpty()) Text(if (detalle == null) "Cargando…" else "Sin buses próximos", style = LectorType.Label, color = LectorColors.Muted)
         proximos.forEach { a ->
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Insignia(a.code, a.system); Spacer(Modifier.weight(1f)); Minutos(a)
+                Insignia(codigoVisible(a.code, a.name), a.system); Spacer(Modifier.weight(1f)); Minutos(a)
             }
         }
     }
@@ -458,13 +548,18 @@ object Planeador {
     var tipo by mutableIntStateOf(0)
     /** Páginas extra pedidas solas para esta búsqueda. */
     var paginas = 0
+    /** Pide abrir Ir con el campo de destino en edición (la píldora «¿Para dónde vas?» de Cerca). */
+    var editarDestino by mutableStateOf(false)
+    /** Súbelo para volver a planear con lo mismo (p. ej. «Ver próximas salidas» cuando el bus ya salió). */
+    var refrescar by mutableIntStateOf(0)
 }
 
 @Composable
 fun IrScreen(abrir: (Capa) -> Unit) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { Ubicacion.empezar(ctx) }
-    var editando by remember { mutableStateOf<String?>(if (Planeador.hasta == null) "hasta" else null) }
+    var editando by remember { mutableStateOf<String?>(if (Planeador.hasta == null || Planeador.editarDestino) "hasta" else null) }
+    LaunchedEffect(Planeador.editarDestino) { if (Planeador.editarDestino) { editando = "hasta"; Planeador.editarDestino = false } }
     var texto by remember { mutableStateOf("") }
     var lugares by remember { mutableStateOf<List<Place>?>(null) }
     var cargando by remember { mutableStateOf(false) }
@@ -475,18 +570,24 @@ fun IrScreen(abrir: (Capa) -> Unit) {
     LaunchedEffect(texto) {
         if (texto.trim().length < 2) { lugares = null; return@LaunchedEffect }
         delay(250)
-        lugares = runCatching { Api.lugares(texto.trim(), origen?.first, origen?.second) }.getOrNull()
+        lugares = runCatching { Api.lugares(texto.trim(), origen?.first, origen?.second) }.getOrElse { if (it is CancellationException) throw it; null }
     }
     val hasta = Planeador.hasta
     var intento by remember { mutableIntStateOf(0) }
     LaunchedEffect(hasta?.id, Planeador.desde?.id) { val k = "${hasta?.id}|${Planeador.desde?.id}"; if (Planeador.claveRes != k) { Planeador.resultado = null; Planeador.claveRes = k; Planeador.paginas = 0 } }
-    LaunchedEffect(origen?.let { "%.3f,%.3f".format(it.first, it.second) }, hasta?.id, Planeador.dentroDe, Planeador.llegarA, Planeador.accesible, Planeador.menosTransbordos, editando, intento) {
+    LaunchedEffect(origen?.let { "%.3f,%.3f".format(it.first, it.second) }, hasta?.id, Planeador.dentroDe, Planeador.llegarA, Planeador.accesible, Planeador.menosTransbordos, editando, intento, Planeador.refrescar) {
         if (editando != null || hasta == null || origen == null) return@LaunchedEffect
         cargando = true; error = false
         val hora = if (Planeador.dentroDe > 0) java.time.OffsetDateTime.now().plusMinutes(Planeador.dentroDe.toLong()).toString() else null
-        runCatching { Api.plan(origen, hasta.lat to hasta.lon, hora, Planeador.llegarA, Planeador.accesible, Planeador.menosTransbordos) }
-            .onSuccess { r -> Planeador.paginas = 0; Planeador.resultado = nombrar(r, Planeador.desde?.name ?: "Tu ubicación", hasta.name) }.onFailure { error = true }
-        cargando = false
+        try {
+            runCatching { Api.plan(origen, hasta.lat to hasta.lon, hora, Planeador.llegarA, Planeador.accesible, Planeador.menosTransbordos) }
+                // Una búsqueda cancelada (cambiaste el destino o una opción) no es un error: se relanza y no pinta nada.
+                .onFailure { if (it is CancellationException) throw it; error = true }
+                .onSuccess { r ->
+                    // Por si el destino cambió mientras llegaba la respuesta: no se muestra un plan viejo.
+                    if (Planeador.hasta?.id == hasta.id) { Planeador.paginas = 0; Planeador.resultado = nombrar(r, Planeador.desde?.name ?: "Tu ubicación", hasta.name) }
+                }
+        } finally { if (isActive) cargando = false } // la búsqueda cancelada no apaga el indicador de la nueva
     }
 
     fun elegir(p: Place, cual: String) {
@@ -505,16 +606,26 @@ fun IrScreen(abrir: (Capa) -> Unit) {
         val o = origen ?: return
         val h = hasta ?: return
         val cursor = r.next ?: return
+        val clave = Planeador.claveRes
         Planeador.cargandoMas = true
         escena.launch {
-            runCatching { Api.plan(o, h.lat to h.lon, if (Planeador.dentroDe > 0) java.time.OffsetDateTime.now().plusMinutes(Planeador.dentroDe.toLong()).toString() else null, Planeador.llegarA, cursor = cursor, accesible = Planeador.accesible, menosTransbordos = Planeador.menosTransbordos) }
-                .onSuccess { mas -> val n = nombrar(mas, Planeador.desde?.name ?: "Tu ubicación", h.name)
-                    val actual = Planeador.resultado ?: r
-                    Planeador.resultado = actual.copy(itineraries = (actual.itineraries + n.itineraries).distinctBy { x -> x.id }, next = n.next) }
-                .onFailure { Avisos.mostrar("No pudimos cargar más opciones") }
-            Planeador.cargandoMas = false
+            try {
+                runCatching { Api.plan(o, h.lat to h.lon, if (Planeador.dentroDe > 0) java.time.OffsetDateTime.now().plusMinutes(Planeador.dentroDe.toLong()).toString() else null, Planeador.llegarA, cursor = cursor, accesible = Planeador.accesible, menosTransbordos = Planeador.menosTransbordos) }
+                    .onSuccess { mas ->
+                        // Más opciones de una búsqueda vieja (cambió el destino o el origen): se descartan.
+                        val actual = Planeador.resultado
+                        if (Planeador.claveRes == clave && actual != null) {
+                            val n = nombrar(mas, Planeador.desde?.name ?: "Tu ubicación", h.name)
+                            Planeador.resultado = actual.copy(itineraries = (actual.itineraries + n.itineraries).distinctBy { x -> x.id }, next = n.next)
+                        }
+                    }
+                    .onFailure { if (it is CancellationException) throw it; Avisos.mostrar("No pudimos cargar más opciones") }
+            } finally { Planeador.cargandoMas = false }
         }
     }
+
+    // Atrás con el buscador de lugares abierto: primero lo cierra.
+    BackHandler(editando != null) { editando = null; texto = "" }
 
     // Se piden solas hasta 3 páginas más, para ver todas las rutas posibles; después, con el botón.
     LaunchedEffect(Planeador.resultado?.next, editando) {
@@ -594,11 +705,11 @@ fun IrScreen(abrir: (Capa) -> Unit) {
                         .sortedBy { (l, _) -> l.start }
                     val (tm, sitp) = porTomar.partition { (l, _) -> esTransMilenio(l.system) }
                     if (sitp.isNotEmpty()) {
-                        item("cerca-sitp-t") { SeccionColor("SITP más cercanos", Color(0xFF2F6FC6)) }
+                        item("cerca-sitp-t") { SeccionColor("SITP más cercanos", colorSistema("zonal_urbano")) }
                         item("cerca-sitp") { FilaPorTomar(sitp) { abrir(Capa.Viaje(it)) } }
                     }
                     if (tm.isNotEmpty()) {
-                        item("cerca-tm-t") { SeccionColor("TransMilenio y alimentadores más cercanos", Color(0xFFD7262C)) }
+                        item("cerca-tm-t") { SeccionColor("TransMilenio y alimentadores más cercanos", colorSistema("troncal")) }
                         item("cerca-tm") { FilaPorTomar(tm) { abrir(Capa.Viaje(it)) } }
                     }
                     item("orden") {
@@ -840,10 +951,11 @@ fun BuscarScreen(abrir: (Capa) -> Unit) {
     var texto by rememberSaveable { mutableStateOf("") }
     var res by remember { mutableStateOf<SearchResult?>(null) }
     var error by remember { mutableStateOf(false) }
-    LaunchedEffect(texto) {
+    var intento by remember { mutableIntStateOf(0) }
+    LaunchedEffect(texto, intento) {
         if (texto.trim().length < 2) { res = null; return@LaunchedEffect }
         delay(250); error = false
-        runCatching { Api.buscar(texto.trim()) }.onSuccess { res = it }.onFailure { error = true }
+        runCatching { Api.buscar(texto.trim()) }.onSuccess { res = it }.onFailure { if (it is CancellationException) throw it; error = true }
     }
     PaginaPestana("Buscar", "Rutas, paraderos y estaciones", arriba = {
         Box(Modifier.padding(horizontal = Margen)) { CampoBusqueda(texto, { texto = it }, "K635, B10, Portal Norte…") }
@@ -868,7 +980,7 @@ fun BuscarScreen(abrir: (Capa) -> Unit) {
                 }
                 Text("Las rutas SITP en pareja (como K635 y H635) aparecen con el código que lleva el bus.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(horizontal = Margen, vertical = 18.dp))
             }
-            error -> item("e") { Vacio("No pudimos buscar", "Revisa tu conexión.") }
+            error -> item("e") { Vacio("No pudimos buscar", "Revisa tu conexión.", "Reintentar") { error = false; res = null; intento++ } }
             r == null -> item("c") { CargandoFilas(4) }
             r.routes.isEmpty() && r.stops.isEmpty() -> item("n") { Vacio("Nada para «${texto.trim()}»", "Prueba con el código del bus o el nombre de la estación.") }
             else -> {
@@ -877,12 +989,12 @@ fun BuscarScreen(abrir: (Capa) -> Unit) {
                 item("mejor") {
                     Seccion("Mejor resultado")
                     if (mejorRuta != null) co.saerling.rutas.ui.mochy.search.TopResultCard(
-                        artwork = { Insignia(mejorRuta.code, mejorRuta.system, grande = true) },
+                        artwork = { Insignia(codigoVisible(mejorRuta.code), mejorRuta.system, grande = true) },
                         title = mejorRuta.name,
                         detail = nombreSistema(mejorRuta.system) + (mejorRuta.variant?.let { " · $it" } ?: ""),
                         onClick = { Guardados.recordarBusqueda(texto); abrir(Capa.Ruta(mejorRuta.id)) },
                         actionIcon = Icons.Rounded.ChevronRight,
-                        actionDescription = "Abrir ruta ${mejorRuta.code}",
+                        actionDescription = "Abrir ruta ${codigoVisible(mejorRuta.code)}",
                     ) else if (mejorParadero != null) co.saerling.rutas.ui.mochy.search.TopResultCard(
                         artwork = { Box(Modifier.size(44.dp).clip(SuaveShape(14.dp)).background(LectorColors.CardHigh), Alignment.Center) { Icon(if (mejorParadero.kind == "station") Icons.Rounded.Train else Icons.Rounded.DirectionsBus, null, tint = LectorColors.Text, modifier = Modifier.size(22.dp)) } },
                         title = mejorParadero.name,
@@ -906,7 +1018,7 @@ fun BuscarScreen(abrir: (Capa) -> Unit) {
 @Composable
 fun FilaRuta(r: RouteRef, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(modifier.fillMaxWidth().resaltable { Tacto.tic(); onClick() }.padding(horizontal = Margen, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.widthIn(min = 64.dp)) { Insignia(r.code, r.system, grande = true) }
+        Box(Modifier.widthIn(min = 64.dp)) { Insignia(codigoVisible(r.code), r.system, grande = true) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(r.name, style = LectorType.Section, color = LectorColors.Text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -987,7 +1099,7 @@ private fun ParaderoConBuses(g: ParaderoGuardado, modifier: Modifier, onClick: (
             if (proximos.isEmpty()) Text(if (detalle == null) "Cargando…" else "Sin buses próximos", style = LectorType.Label, color = LectorColors.Muted)
             proximos.forEach { a ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.widthIn(min = 52.dp)) { Insignia(a.code, a.system) }
+                    Box(Modifier.widthIn(min = 52.dp)) { Insignia(codigoVisible(a.code, a.name), a.system) }
                     Spacer(Modifier.width(8.dp))
                     Text(a.name, style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.weight(1f), maxLines = 1)
                     Minutos(a)
@@ -1024,14 +1136,22 @@ fun AjustesScreen(abrir: (Capa) -> Unit) {
                 run {
                     val on = co.saerling.rutas.data.Abordaje.activo
                     val conPermiso = co.saerling.rutas.data.Movimiento.permiso(ctx)
-                    itemAjuste(Icons.Rounded.DirectionsBus, "Saber en qué bus vas", when {
-                        !on -> "Desactivado"
-                        !conPermiso -> "Activado con la app abierta · toca para que también te avise con la app cerrada"
-                        else -> "Activado · te avisa al subirte y te dice (o te pregunta) en cuál vas"
-                    }) {
-                        if (on && !conPermiso && android.os.Build.VERSION.SDK_INT >= 29) permisoMovimiento.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
-                        else { co.saerling.rutas.data.Abordaje.activar(ctx, !on); Tacto.alternar(!on) }
+                    // Un interruptor que siempre se puede apagar; el permiso de actividad se pide solo al encenderlo.
+                    val cambiar: (Boolean) -> Unit = { si ->
+                        co.saerling.rutas.data.Abordaje.activar(ctx, si); Tacto.alternar(si)
+                        if (si && !co.saerling.rutas.data.Movimiento.permiso(ctx) && android.os.Build.VERSION.SDK_INT >= 29) permisoMovimiento.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
                     }
+                    co.saerling.rutas.ui.mochy.SettingsItem(
+                        icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Rounded.DirectionsBus),
+                        title = { Text("Saber en qué bus vas") },
+                        descriptionText = when {
+                            !on -> "Desactivado"
+                            !conPermiso -> "Activado con la app abierta · para avisarte con la app cerrada, apágalo y enciéndelo y acepta el permiso"
+                            else -> "Activado · te avisa al subirte y te dice (o te pregunta) en cuál vas"
+                        },
+                        trailingContent = { Interruptor(on, cambiar) },
+                        onClick = { cambiar(!on) },
+                    )
                 },
                 itemAjuste(Icons.Rounded.Traffic, "Estado de las vías", "Tráfico de Bogotá medido con los buses en vivo") { abrir(Capa.Vias) },
                 itemAjuste(Icons.Rounded.Campaign, "Novedades del sistema", "Desvíos, cierres y cambios de TransMilenio") { abrir(Capa.Novedades) },
@@ -1065,7 +1185,7 @@ fun AjustesScreen(abrir: (Capa) -> Unit) {
                     is MapaOffline.Estado.Fallo -> {
                         Text("No se pudo descargar: ${e.motivo}", style = LectorType.Label, color = LectorColors.Error)
                         Spacer(Modifier.height(10.dp))
-                        BotonExpresivo("Reintentar", Icons.Rounded.Refresh, { MapaOffline.descargar(ctx) })
+                        BotonExpresivo("Reintentar", Icons.Rounded.Refresh, { MapaOffline.reintentar(ctx) })
                     }
                 }
             }
@@ -1077,7 +1197,8 @@ fun AjustesScreen(abrir: (Capa) -> Unit) {
                     co.saerling.rutas.NuevaVersion.buscarAhora(ctx)
                 },
                 itemAjuste(Icons.Rounded.Code, "Código fuente", "github.com/Saerling/Rutas") {
-                    ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Saerling/Rutas")))
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Saerling/Rutas"))) }
+                        .onFailure { Avisos.mostrar("No hay una app para abrir el enlace") }
                 },
             ))
         }

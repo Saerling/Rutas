@@ -61,6 +61,12 @@ import co.saerling.rutas.ui.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CancellationException
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.Stroke
 
 /** Lo que se abre encima de las pestañas. */
 sealed interface Capa {
@@ -92,7 +98,7 @@ private fun <T> rememberSondeo(clave: Any, intento: Int, cadaMs: Long, cargar: s
     LaunchedEffect(clave, intento) {
         error = false
         while (true) {
-            runCatching { cargar() }.onSuccess { dato = it; error = false }.onFailure { if (dato == null) error = true }
+            runCatching { cargar() }.onSuccess { dato = it; error = false }.onFailure { if (it is CancellationException) throw it; if (dato == null) error = true }
             delay(cadaMs)
         }
     }
@@ -104,7 +110,8 @@ private fun <T> rememberSondeo(clave: Any, intento: Int, cadaMs: Long, cargar: s
 @Composable
 fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
     var intento by remember { mutableIntStateOf(0) }
-    val (det, error) = rememberSondeo(id, intento, 10_000) { Api.paradero(id) }
+    // Cada 15 s: los reportes de los buses llegan cada 15-20 s, más seguido no trae nada nuevo.
+    val (det, error) = rememberSondeo(id, intento, 15_000) { Api.paradero(id) }
     // Rutas elegidas en el filtro; vacío es todas. Una ruta que deja de pasar se suelta sola (Paradero #512 y #407).
     var elegidas by remember { mutableStateOf(emptySet<String>()) }
     val codigosVivos = det?.arrivals?.map { it.code }?.toSet().orEmpty()
@@ -153,7 +160,7 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Margen).padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ChipSel("Todas", activas.isEmpty()) { elegidas = emptySet() }
                             codigos.forEach { c ->
-                                ChipSel(c, c in activas) {
+                                ChipSel(codigoVisible(c), c in activas) {
                                     val nuevas = if (c in activas) activas - c else activas + c
                                     // Elegirlas todas es lo mismo que no elegir ninguna: vuelve a «Todas».
                                     elegidas = if (nuevas.size == codigos.size) emptySet() else nuevas
@@ -169,7 +176,7 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                             Text("PRÓXIMO", style = LectorType.Eyebrow, color = LectorColors.Muted)
                             Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Insignia(primero.code, primero.system, grande = true)
+                                Insignia(codigoVisible(primero.code, primero.name), primero.system, grande = true)
                                 Spacer(Modifier.width(12.dp))
                                 Text(primero.name, style = LectorType.Section, color = LectorColors.Text, modifier = Modifier.weight(1f), maxLines = 2)
                                 TarjetaLlegada(primero.minutes, det.feed.live && primero.basis != "scheduled", colorSistema(primero.system), grande = true)
@@ -202,7 +209,7 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Box(Modifier.widthIn(min = 56.dp)) { Insignia(a.code, a.system) }
+                                    Box(Modifier.widthIn(min = 56.dp)) { Insignia(codigoVisible(a.code, a.name), a.system) }
                                     Spacer(Modifier.width(8.dp))
                                     Text(a.name, style = LectorType.Body, color = LectorColors.Text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     TarjetaLlegada(a.minutes, det.feed.live && a.basis != "scheduled", colorSistema(a.system))
@@ -240,7 +247,7 @@ private fun LineaViene(b: Bus, a: Arrival, aqui: String, alTocar: () -> Unit) {
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(SuaveShape(14.dp)).border(1.dp, LectorColors.Linea, SuaveShape(14.dp))
         .resaltable(radio = 14.dp, margenX = 0.dp, onClick = alTocar).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Row {
-            Text("Dónde viene tu ${a.code}", style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.weight(1f))
+            Text("Dónde viene tu ${codigoVisible(a.code, a.name)}", style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.weight(1f))
             a.minutes?.let { m -> Text(if (m <= 0) "llegando" else "a $m min", style = LectorType.Label.copy(fontWeight = FontWeight.Medium), color = LectorColors.Muted) }
         }
         Box(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 4.dp), Alignment.CenterStart) {
@@ -282,7 +289,9 @@ private fun TarjetaAlerta(a: Alert, destacada: Boolean = false) {
 @Composable
 fun RutaScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
     var intento by remember { mutableIntStateOf(0) }
-    val (det, error) = rememberSondeo(id, intento, 10_000) { Api.ruta(id) }
+    // Cada 15 s (los buses reportan cada 15-20 s). Ojo: aún trae la ruta completa con su trazado; la consulta liviana
+    // del servidor (?live=1) necesita una función en Api, que no expone cómo hacer peticiones nuevas desde la interfaz.
+    val (det, error) = rememberSondeo(id, intento, 15_000) { Api.ruta(id) }
     var sentido by remember(id) { mutableIntStateOf(0) }
     var tocado by remember { mutableStateOf<String?>(null) }
     var siguiendo by remember { mutableStateOf(false) }
@@ -324,7 +333,7 @@ fun RutaScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                     item("t") {
                         Column(Modifier.padding(horizontal = Margen)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Insignia(det.route.code, det.route.system, grande = true)
+                                Insignia(codigoVisible(det.route.code), det.route.system, grande = true)
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(variante?.toward ?: det.route.name, style = LectorType.Hero, color = LectorColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -377,7 +386,7 @@ fun RutaScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                         val llegando = buses.filter { b -> b.nextStop == s.name }
                         Column {
                             if (llegando.isNotEmpty()) FilaParada(
-                                "${det.route.code} · ${if (llegando.size > 1) "${llegando.size} buses llegan" else "llega"} a ${s.name}", null, null, color,
+                                "${codigoVisible(det.route.code)} · ${if (llegando.size > 1) "${llegando.size} buses llegan" else "llega"} a ${s.name}", null, null, color,
                                 if (i == 0) Riel.NADA else Riel.LLENO, Riel.LLENO, Nodo.BUS, det.route.system, apagada = true, alto = 30,
                                 alTocar = { tocado = llegando.first().id; Tacto.tic() },
                             )
@@ -438,7 +447,7 @@ fun TarjetaBus(b: Bus, siguiendo: Boolean, alSeguir: () -> Unit, verRuta: (() ->
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    b.code?.let { Insignia(it, b.system) ; Spacer(Modifier.width(8.dp)) }
+                    b.code?.let { Insignia(codigoVisible(it, b.toward), b.system) ; Spacer(Modifier.width(8.dp)) }
                     Text(b.toward?.let { "hacia $it" } ?: "En vía", style = LectorType.Section, color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 Text(listOfNotNull(b.nextStop?.let { "Próxima: $it" }, b.kmh?.let { "${it.toInt()} km/h" }, b.plate).joinToString(" · "), style = LectorType.Label, color = LectorColors.Muted, maxLines = 2, modifier = Modifier.padding(top = 3.dp))
@@ -462,13 +471,24 @@ fun TarjetaBus(b: Bus, siguiendo: Boolean, alSeguir: () -> Unit, verRuta: (() ->
 
 // ───────────────────────────────────────── Viaje ─────────────────────────────────────────
 
+/**
+ * [alVerOtras]: «Ver próximas salidas» cuando el bus que tocaba ya salió (vuelve a planear al mismo destino); sin él,
+ * vuelve atrás a la lista de opciones.
+ */
 @Composable
-fun ViajeScreen(it: Itinerary, onBack: () -> Unit) {
+fun ViajeScreen(it: Itinerary, onBack: () -> Unit, alVerOtras: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val guiando = GuiaViaje.guiando(it)
     val guia = if (guiando) GuiaViaje.guia else Guia.Esperando
     val vista = LocalView.current
-    DisposableEffect(guiando) { vista.keepScreenOn = guiando; onDispose { vista.keepScreenOn = false } }
+    // Pantalla encendida solo cuando falta poco (bajarte pronto o a menos de 100 m del transbordo o el destino); el resto
+    // del viaje se apaga como siempre y la notificación sigue guiando.
+    val despierta = guiando && when (guia) {
+        is Guia.EnBus -> guia.bajarYa || guia.faltan <= 2
+        is Guia.Caminando -> guia.metros < 100
+        else -> false
+    }
+    DisposableEffect(despierta) { vista.keepScreenOn = despierta; onDispose { vista.keepScreenOn = false } }
     val confeti = co.saerling.rutas.fx.rememberConfeti()
     LaunchedEffect(guia) { if (guia is Guia.Llegaste && co.saerling.rutas.fx.Fx.on("confetti")) { Tacto.alternar(true); confeti.disparar() } }
     LaunchedEffect(Unit) { Ubicacion.empezar(ctx) }
@@ -560,10 +580,14 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit) {
                             Icon(Icons.Rounded.Schedule, null, tint = LectorColors.Muted, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp))
                             Text("No vemos el ${codigoVisible(tramoBus.code, tramoBus.headsign)} en vivo cerca · sale ${hora(tramoBus.start)} según horario", style = LectorType.Label, color = LectorColors.Muted)
                         }
-                        ProximoBus(it, guia, porTramo)
+                        ProximoBus(it, guia, porTramo, alVerOtras ?: onBack)
                         Spacer(Modifier.height(16.dp))
-                        if (!guiando) BotonExpresivo("Empezar viaje", Icons.Rounded.Navigation, { empezar() }, Modifier.fillMaxWidth(), estilo = EstiloBoton.RELLENO, alto = 54.dp)
-                        else BotonExpresivo("Terminar viaje", Icons.Rounded.Stop, { GuiaViaje.terminar(ctx) }, Modifier.fillMaxWidth(), estilo = EstiloBoton.TONAL, alto = 54.dp)
+                        when {
+                            !guiando -> BotonExpresivo("Empezar viaje", Icons.Rounded.Navigation, { empezar() }, Modifier.fillMaxWidth(), estilo = EstiloBoton.RELLENO, alto = 54.dp)
+                            // Llegaste: se queda a la vista hasta que toques «Listo» (ahí termina el viaje y se limpia todo).
+                            guia is Guia.Llegaste -> LlegasteBloque(it.legs.last().to.name) { Tacto.alternar(true); GuiaViaje.terminar(ctx); onBack() }
+                            else -> BotonExpresivo("Terminar viaje", Icons.Rounded.Stop, { GuiaViaje.terminar(ctx) }, Modifier.fillMaxWidth(), estilo = EstiloBoton.TONAL, alto = 54.dp)
+                        }
                         val salida = runCatching { java.time.OffsetDateTime.parse(it.start).toInstant().toEpochMilli() }.getOrNull()
                         if (!guiando && salida != null && salida - System.currentTimeMillis() > 6 * 60_000) {
                             Spacer(Modifier.height(10.dp))
@@ -604,11 +628,34 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit) {
     }
 }
 
+/** «Llegaste a {destino}» con el botón principal «Listo», que termina el viaje. */
+@Composable
+private fun LlegasteBloque(destino: String, listo: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(SuaveShape(24.dp)).background(LectorColors.CardHigh).border(1.dp, LectorColors.GlassBorder, SuaveShape(24.dp))
+            .padding(16.dp).semantics(mergeDescendants = true) {},
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(LectorColors.Text), Alignment.Center) {
+                Icon(Icons.Rounded.Flag, null, tint = LectorColors.Bg, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Llegaste a $destino", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp), color = LectorColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("Buen viaje. Toca «Listo» para cerrar la guía.", style = LectorType.Label, color = LectorColors.Muted)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        BotonExpresivo("Listo", Icons.Rounded.Check, listo, Modifier.fillMaxWidth(), estilo = EstiloBoton.RELLENO, alto = 54.dp)
+    }
+}
+
 @Composable
 private fun TarjetaGuia(it: Itinerary, guia: Guia, terminar: () -> Unit) {
     val (titulo, detalle) = GuiaViaje.texto(it, guia)
     val urgente = guia is Guia.EnBus && guia.bajarYa
-    val tramo = guia.tramoActual?.let { t -> it.legs.getOrNull(t) }?.takeIf { l -> l.mode == "transit" }
+    val tramoActual = guia.tramoActual?.let { t -> it.legs.getOrNull(t) }
+    val tramo = tramoActual?.takeIf { l -> l.mode == "transit" }
     // Cuando toca bajarse, la tarjeta se pinta del color de la ruta (rojo troncal, azul zonal…) con letra blanca.
     // Antes usaba el «primary» del tema, que en oscuro es casi blanco: por eso la tarjeta se volvía blanca de golpe.
     val acento = tramo?.let { l -> colorSistema(l.system) } ?: Color(0xFFE53935)
@@ -617,28 +664,54 @@ private fun TarjetaGuia(it: Itinerary, guia: Guia, terminar: () -> Unit) {
     val fondo by animateColorAsState(if (urgente) acento else LectorColors.Glass, tween(350), label = "guia")
     // Se puede encoger a una sola línea para ver más mapa (tocándola o con la flecha).
     var compacta by rememberSaveable { mutableStateOf(false) }
-    // El pulso del borde solo existe cuando urge bajarse (antes corría todo el viaje y redibujaba la tarjeta sin parar).
-    val brillo = if (urgente && !Mov.reducido) rememberInfiniteTransition(label = "pulso").animateFloat(0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "brillo").value else 0f
+    val forma = SuaveShape(24.dp)
+    // El pulso del borde solo existe cuando urge bajarse, y su valor se lee al DIBUJAR el borde: la tarjeta no se
+    // recompone en cada cuadro de la animación.
+    val pulso: State<Float>? = if (urgente && !Mov.reducido)
+        rememberInfiniteTransition(label = "pulso").animateFloat(0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "brillo")
+    else null
+    // Los minutos que faltan para llegar al final de este tramo (o del viaje), con un reloj que avanza solo.
+    val finIso = when (guia) {
+        Guia.Llegaste -> null
+        is Guia.EnBus, is Guia.EnParada, is Guia.Caminando -> tramoActual?.end ?: it.end
+        else -> it.end
+    }
+    val minutos = finIso?.let { f -> minutosHasta(f).coerceAtLeast(0) }
     Column(
         Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp).fillMaxWidth()
-            .then(if (urgente && !Mov.reducido) Modifier.border(2.dp, Color.White.copy(alpha = 0.25f + 0.45f * brillo), SuaveShape(24.dp)) else Modifier.border(1.dp, LectorColors.GlassBorder, SuaveShape(24.dp)))
-            .clip(SuaveShape(24.dp)).background(fondo)
+            .then(
+                if (pulso != null) Modifier.drawWithContent {
+                    drawContent()
+                    val w = 2.dp.toPx()
+                    val a = 0.25f + 0.45f * pulso.value
+                    inset(w / 2f) { drawOutline(forma.createOutline(size, layoutDirection, this), Color.White.copy(alpha = a), style = Stroke(w)) }
+                } else Modifier.border(1.dp, LectorColors.GlassBorder, forma),
+            )
+            .clip(forma).background(fondo)
             .pressable { Tacto.tic(); compacta = !compacta }
-            .padding(horizontal = 16.dp, vertical = if (compacta) 10.dp else 16.dp).animateContentSize(),
+            .padding(horizontal = 14.dp, vertical = if (compacta) 10.dp else 14.dp).animateContentSize(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!compacta) { IconoGuia(it, guia, tinta); Spacer(Modifier.width(12.dp)) }
+            if (!compacta) { IconoGuia(it, guia, urgente, acento); Spacer(Modifier.width(12.dp)) }
             Column(Modifier.weight(1f)) {
                 AnimatedContent(titulo, transitionSpec = { (fadeIn() + slideInVertically { h -> h / 3 }) togetherWith fadeOut() }, label = "titulo") { t ->
-                    Text(t, style = if (compacta) LectorType.Section else LectorType.Hero, color = tinta, maxLines = if (compacta) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    Text(t, style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp), color = tinta, maxLines = if (compacta) 1 else 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (!compacta) Text(detalle, style = LectorType.Body, color = suave, maxLines = 2)
+                if (!compacta) Text(detalle, style = LectorType.Label, color = suave, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Box(Modifier.size(36.dp).clip(SuaveShape(12.dp)).pressable { Tacto.tic(); compacta = !compacta }, Alignment.Center) {
-                Icon(if (compacta) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp, if (compacta) "Ver la guía completa" else "Encoger la guía", tint = tinta)
+            if (minutos != null) {
+                Spacer(Modifier.width(8.dp))
+                Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Faltan $minutos minutos" }, verticalAlignment = Alignment.Bottom) {
+                    Text("$minutos", style = LectorType.Hero.copy(fontWeight = FontWeight.SemiBold, fontSize = if (compacta) 20.sp else 28.sp, lineHeight = if (compacta) 22.sp else 30.sp), color = tinta, maxLines = 1)
+                    Text(" min", style = LectorType.Label, color = suave, maxLines = 1, modifier = Modifier.padding(bottom = if (compacta) 1.dp else 3.dp))
+                }
             }
             Spacer(Modifier.width(6.dp))
-            Box(Modifier.size(if (compacta) 36.dp else 42.dp).clip(SuaveShape(14.dp)).background(tinta.copy(alpha = 0.12f)).pressable(terminar), Alignment.Center) {
+            Box(Modifier.size(32.dp).clip(SuaveShape(11.dp)).pressable { Tacto.tic(); compacta = !compacta }, Alignment.Center) {
+                Icon(if (compacta) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp, if (compacta) "Ver la guía completa" else "Encoger la guía", tint = tinta)
+            }
+            Spacer(Modifier.width(4.dp))
+            Box(Modifier.size(36.dp).clip(SuaveShape(12.dp)).background(tinta.copy(alpha = 0.12f)).pressable(terminar), Alignment.Center) {
                 Icon(Icons.Rounded.Close, "Terminar viaje", tint = tinta)
             }
         }
@@ -651,10 +724,11 @@ private fun TarjetaGuia(it: Itinerary, guia: Guia, terminar: () -> Unit) {
             else -> Triple(0, 0, "")
         }
         if (total > 0) {
-            val fraccion by animateFloatAsState(hecho.toFloat() / total, spring(dampingRatio = 0.8f, stiffness = 120f), label = "avance")
+            // El avance animado se lee al dibujar la pista (no recompone la tarjeta mientras se desliza).
+            val fraccion = animateFloatAsState(hecho.toFloat() / total, spring(dampingRatio = 0.8f, stiffness = 120f), label = "avance")
             Spacer(Modifier.height(if (compacta) 8.dp else 14.dp))
             PistaGuia(
-                fraccion = fraccion, paradas = if (guia is Guia.Caminando || compacta) 0 else total, hechas = hecho,
+                fraccion = { fraccion.value }, paradas = if (guia is Guia.Caminando || compacta) 0 else total, hechas = hecho,
                 acento = if (urgente) Color.White else acento, tinta = tinta, aPie = guia is Guia.Caminando, compacta = compacta,
             )
             if (!compacta) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -785,17 +859,24 @@ private fun llegadaGuia(it: Itinerary): String? = runCatching {
  * el destino con anillo) y el bus (o la persona, a pie) en una cápsula que se desliza con resorte y late suave.
  */
 @Composable
-private fun PistaGuia(fraccion: Float, paradas: Int, hechas: Int, acento: Color, tinta: Color, aPie: Boolean, compacta: Boolean) {
+private fun PistaGuia(fraccion: () -> Float, paradas: Int, hechas: Int, acento: Color, tinta: Color, aPie: Boolean, compacta: Boolean) {
     val icono = androidx.compose.ui.graphics.vector.rememberVectorPainter(if (aPie) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.DirectionsBus)
-    val latido = rememberInfiniteTransition(label = "latido")
-    val halo by latido.animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "halo")
+    // El halo late tres veces tras cada parada nueva (o al empezar a caminar) y se apaga: antes latía sin parar todo el
+    // viaje. Su valor se lee al dibujar, así que tampoco recompone.
+    val halo = remember { Animatable(1f) }
+    LaunchedEffect(if (aPie) -1 else hechas, compacta) {
+        if (compacta || Mov.reducido) { halo.snapTo(1f); return@LaunchedEffect }
+        repeat(3) { halo.snapTo(0f); halo.animateTo(1f, tween(1400)) }
+    }
     val alto = if (compacta) 14.dp else 30.dp
     androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(alto)) {
+        val avance = fraccion()
+        val h = halo.value
         val cy = size.height / 2f
         val cap = if (compacta) 10.dp.toPx() else 26.dp.toPx()
         val x0 = cap / 2f; val x1 = size.width - cap / 2f
         val grosor = if (compacta) 3.dp.toPx() else 4.dp.toPx()
-        val xa = x0 + (x1 - x0) * fraccion.coerceIn(0f, 1f)
+        val xa = x0 + (x1 - x0) * avance.coerceIn(0f, 1f)
         val linea = androidx.compose.ui.graphics.StrokeCap.Round
         if (aPie) {
             drawLine(tinta.copy(alpha = 0.22f), Offset(x0, cy), Offset(x1, cy), grosor, linea, androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(1f, grosor * 2.2f)))
@@ -820,7 +901,7 @@ private fun PistaGuia(fraccion: Float, paradas: Int, hechas: Int, acento: Color,
             }
         }
         // El vehículo: halo que late, cápsula del color de la ruta y el ícono en blanco.
-        if (!compacta && !Mov.reducido) drawCircle(acento.copy(alpha = 0.35f * (1f - halo)), cap / 2f + 10.dp.toPx() * halo, Offset(xa, cy))
+        if (!compacta && !Mov.reducido && h < 1f) drawCircle(acento.copy(alpha = 0.35f * (1f - h)), cap / 2f + 10.dp.toPx() * h, Offset(xa, cy))
         drawRoundRect(acento, Offset(xa - cap / 2f, cy - cap / 2f), androidx.compose.ui.geometry.Size(cap, cap), androidx.compose.ui.geometry.CornerRadius(cap / 2f))
         if (!compacta) {
             val lado = cap * 0.62f
@@ -831,18 +912,26 @@ private fun PistaGuia(fraccion: Float, paradas: Int, hechas: Int, acento: Color,
     }
 }
 
-/** Flecha del próximo giro a pie, el bus cuando vas o lo esperas, o el punto en vivo mientras busca tu ubicación. */
+/**
+ * El círculo de 40 dp de la guía (maqueta v10): del color de la ruta en bus, de tinta a pie. Adentro, la campana
+ * cuando toca bajarse, el bus cuando vas o lo esperas, la flecha del próximo giro a pie o el punto en vivo mientras
+ * busca tu ubicación. Cuando urge bajarse (la tarjeta ya es del color de la ruta), el círculo va en blanco.
+ */
 @Composable
-private fun IconoGuia(it: Itinerary, guia: Guia, tinta: Color) {
-    Box(Modifier.size(44.dp).clip(SuaveShape(14.dp)).background(tinta.copy(alpha = 0.10f)), Alignment.Center) {
+private fun IconoGuia(it: Itinerary, guia: Guia, urgente: Boolean, acento: Color) {
+    val enBus = guia is Guia.EnBus || guia is Guia.EnParada
+    val fondo = when { urgente -> Color.White; enBus -> acento; else -> LectorColors.Text }
+    val tinta = when { urgente -> acento; enBus -> Color.White; else -> LectorColors.Bg }
+    Box(Modifier.size(40.dp).clip(CircleShape).background(fondo), Alignment.Center) {
         when (guia) {
             is Guia.Caminando -> {
                 val giro = it.legs[guia.tramo].pasosLimpios().getOrNull(guia.paso)?.turn
-                if (giro == null) Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, tint = tinta)
-                else Icon(Icons.Rounded.ArrowUpward, null, tint = tinta, modifier = Modifier.rotate(anguloGiro(giro)))
+                if (giro == null) Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, tint = tinta, modifier = Modifier.size(22.dp))
+                else Icon(Icons.Rounded.ArrowUpward, null, tint = tinta, modifier = Modifier.size(22.dp).rotate(anguloGiro(giro)))
             }
-            is Guia.EnBus, is Guia.EnParada -> Icon(Icons.Rounded.DirectionsBus, null, tint = tinta)
-            Guia.Llegaste -> Icon(Icons.Rounded.Flag, null, tint = tinta)
+            is Guia.EnBus -> Icon(if (guia.bajarYa || (guia.enParada && guia.faltan == 0)) Icons.Rounded.NotificationsActive else Icons.Rounded.DirectionsBus, null, tint = tinta, modifier = Modifier.size(22.dp))
+            is Guia.EnParada -> Icon(Icons.Rounded.DirectionsBus, null, tint = tinta, modifier = Modifier.size(22.dp))
+            Guia.Llegaste -> Icon(Icons.Rounded.Flag, null, tint = tinta, modifier = Modifier.size(22.dp))
             else -> PuntoVivo()
         }
     }
@@ -1179,7 +1268,7 @@ fun NovedadesScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var intento by remember { mutableIntStateOf(0) }
     val (dato, error) = rememberSondeo("novedades", intento, 120_000) { Api.novedades() }
-    val (noticias, _) = rememberSondeo("boletines", intento, 15 * 60_000) { Api.noticias() }
+    val (noticias, errorBoletines) = rememberSondeo("boletines", intento, 15 * 60_000) { Api.noticias() }
     var filtro by remember { mutableStateOf("") }
     val q = filtro.trim().lowercase()
     val alertas = dato?.alerts.orEmpty().filter { a -> q.isEmpty() || a.routes.any { it.lowercase().contains(q) } || a.title.lowercase().contains(q) || a.detail.lowercase().contains(q) }
@@ -1202,6 +1291,7 @@ fun NovedadesScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
         }
         item("b-t") { Seccion("Boletines de TransMilenio") }
         when {
+            errorBoletines && noticias == null -> item("be") { Vacio("No pudimos cargar los boletines", "Revisa tu conexión.", "Reintentar") { intento++ } }
             noticias == null -> item("bc") { CargandoFilas(3) }
             boletines.isEmpty() -> item("bv") { Text("No hay boletines recientes.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(horizontal = Margen)) }
             else -> items(boletines.size, key = { "b$it" + boletines[it].id }) { i -> val b = boletines[i]; TarjetaBoletin(b) { abrirEnlace(ctx, b.url) } }
@@ -1234,7 +1324,7 @@ fun TarjetaBoletin(b: Boletin, destacada: Boolean = false, onClick: () -> Unit) 
         if (b.routes.isNotEmpty() || b.stations.isNotEmpty()) {
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                b.routes.take(8).forEach { Insignia(it, null) }
+                b.routes.take(8).forEach { Insignia(codigoVisible(it), null) }
                 b.stations.take(4).forEach { e ->
                     Text(e, style = LectorType.Label, color = LectorColors.Text, modifier = Modifier.clip(SuaveShape(8.dp)).background(LectorColors.PillFill).padding(horizontal = 8.dp, vertical = 3.dp))
                 }
@@ -1253,15 +1343,28 @@ private fun Campana(a: Arrival, paraderoId: String, paradero: String) {
     val puesta = Vigia.esperando(paraderoId, a.code)
     val m = a.minutes
     if (!puesta && (m == null || m <= 3)) { Spacer(Modifier.width(42.dp)); return }
-    val permiso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    Box(Modifier.padding(start = 6.dp).size(36.dp).clip(SuaveShape(12.dp)).background(if (puesta) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent).pressable {
-        if (Build.VERSION.SDK_INT >= 33 && !puesta) permiso.launch(Manifest.permission.POST_NOTIFICATIONS)
+    val codigo = codigoVisible(a.code, a.name)
+    fun alternar() {
         val ahora = Vigia.alternar(ctx, Espera(paraderoId, paradero, a.code, a.system))
         if (ahora) MisRutas.usar(a.code, 2)
         Tacto.alternar(ahora)
-        Avisos.mostrar(if (ahora) "Te avisamos cuando al ${a.code} le falten 3 min" else "Ya no te avisamos del ${a.code}")
+        Avisos.mostrar(if (ahora) "Te avisamos cuando al $codigo le falten 3 min" else "Ya no te avisamos del $codigo")
+    }
+    // La espera solo se activa si de verdad podemos avisar: sin permiso de notificaciones no se pone.
+    val permiso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok && androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled()) alternar()
+        else { Tacto.rechazar(); Avisos.mostrar("Activa las notificaciones para que te avisemos") }
+    }
+    Box(Modifier.padding(start = 6.dp).size(36.dp).clip(SuaveShape(12.dp)).background(if (puesta) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent).pressable {
+        val concedido = Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        when {
+            puesta -> alternar()
+            !concedido -> permiso.launch(Manifest.permission.POST_NOTIFICATIONS)
+            !androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled() -> { Tacto.rechazar(); Avisos.mostrar("Activa las notificaciones para que te avisemos") }
+            else -> alternar()
+        }
     }, Alignment.Center) {
-        Icon(if (puesta) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationAdd, if (puesta) "Quitar aviso del ${a.code}" else "Avísame cuando llegue el ${a.code}",
+        Icon(if (puesta) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationAdd, if (puesta) "Quitar aviso del $codigo" else "Avísame cuando llegue el $codigo",
             tint = if (puesta) MaterialTheme.colorScheme.primary else LectorColors.Muted, modifier = Modifier.size(20.dp))
     }
 }
@@ -1321,7 +1424,7 @@ private fun BarrasPorHora(horas: List<String>) {
 
 /** El bus que te toca tomar: cuál, de qué paradero sale y en cuántos minutos, en vivo o según horario. */
 @Composable
-private fun ProximoBus(it: Itinerary, guia: Guia, porTramo: Map<Int, List<Bus>> = emptyMap()) {
+private fun ProximoBus(it: Itinerary, guia: Guia, porTramo: Map<Int, List<Bus>> = emptyMap(), alVerOtras: (() -> Unit)? = null) {
     val actual = guia.tramoActual ?: -1
     val enBus = guia is Guia.EnBus
     val (indice, l) = it.legs.withIndex().firstOrNull { (i, x) -> x.mode == "transit" && i >= actual && !(enBus && i == actual) } ?: return
@@ -1331,6 +1434,7 @@ private fun ProximoBus(it: Itinerary, guia: Guia, porTramo: Map<Int, List<Bus>> 
     val faltan = vivo?.first ?: minutosHasta(l.start)
     val codigo = codigoVisible(l.code, l.headsign)
     val cuando = if (faltan < -1) "ya salió (mira la siguiente opción)" else if (faltan <= 0) "sale ya" else if (faltan < 60) "sale en $faltan min" else "sale a las ${hora(l.start)}"
+    Column {
     Row(
         Modifier.padding(top = 10.dp).fillMaxWidth().clip(SuaveShape(18.dp)).background(LectorColors.CardHigh).padding(12.dp)
             .semantics(mergeDescendants = true) { contentDescription = "Tu próximo bus: $codigo, $cuando desde ${l.from.name}. ${if (l.live) "En vivo" else "Según horario"}." },
@@ -1351,6 +1455,10 @@ private fun ProximoBus(it: Itinerary, guia: Guia, porTramo: Map<Int, List<Bus>> 
         else if (faltan < 60) TarjetaLlegada(faltan.coerceAtLeast(0), l.live || vivo != null, colorSistema(l.system), grande = true)
         else Text(hora(l.start), style = LectorType.Hero.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text)
     }
+    // Ya salió: un atajo para ver las siguientes salidas al mismo destino.
+    if (faltan < -1 && alVerOtras != null) BotonExpresivo("Ver próximas salidas", Icons.Rounded.Schedule, { Tacto.tic(); alVerOtras() },
+        Modifier.padding(top = 8.dp).fillMaxWidth(), estilo = EstiloBoton.TONAL)
+    }
 }
 
 @Composable
@@ -1365,7 +1473,7 @@ private fun TarjetaBusViaje(b: Bus, it: Itinerary, porTramo: Map<Int, List<Bus>>
             .border(1.dp, colorSistema(b.system).copy(alpha = 0.6f), forma).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Insignia(b.code ?: "?", b.system, grande = true)
+        Insignia(codigoVisible(b.code, b.toward), b.system, grande = true)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(b.toward?.let { t -> "Hacia $t" } ?: "En vía", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)

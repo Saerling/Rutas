@@ -352,6 +352,8 @@ fun Mapa(
         val s = estilo ?: return@LaunchedEffect
         val fuente = s.getSourceAs<GeoJsonSource>("buses") ?: return@LaunchedEffect
         var deLado = false
+        // Reloj monótono (ms) del último cuadro mandado: la espera entre cuadros se duerme con delay en vez de pedir
+        // todos los vsync (antes el bucle despertaba 60-120 veces por segundo solo para saltarse cuadros).
         var ultimoCuadro = 0L
         var ultimaCam = 0L
         var vistos = 0
@@ -361,12 +363,21 @@ fun Mapa(
             // Con una página abierta encima, el mapa no se ve: los buses se congelan hasta que se cierre.
             if (principal && TapaMapa.activa) { androidx.compose.runtime.snapshotFlow { TapaMapa.activa }.first { !it }; ultimoCuadro = 0L; firmaPrevia = 0L }
             val quieto = co.saerling.rutas.ui.Mov.reducido
-            // Al ritmo de la pantalla: se espera el próximo cuadro y se salta hasta que pase el intervalo (20 por segundo,
-            // 15 con muchos buses). A 30 por segundo el mapa calentaba el teléfono: un bus avanza menos de un píxel entre cuadros.
-            val intervalo = when { quieto -> BusesEnMovimiento.QUIETO_MS; vistos > BusesEnMovimiento.MUCHOS -> BusesEnMovimiento.CUADRO_LLENO_MS; else -> BusesEnMovimiento.CUADRO_MS }
-            var t = androidx.compose.runtime.withFrameNanos { it / 1_000_000 }
-            while (t - ultimoCuadro < intervalo) t = androidx.compose.runtime.withFrameNanos { it / 1_000_000 }
-            ultimoCuadro = t
+            val camara = mapa?.cameraPosition
+            val zoomAhora = camara?.zoom ?: 14.0
+            // 20 cuadros por segundo, 15 con muchos buses y 10 con el mapa alejado (zoom < 13), donde un bus no avanza
+            // ni un píxel entre cuadros. A 30 por segundo el mapa calentaba el teléfono.
+            val intervalo = when {
+                quieto -> BusesEnMovimiento.QUIETO_MS
+                zoomAhora < 13.0 -> BusesEnMovimiento.CUADRO_LEJOS_MS
+                vistos > BusesEnMovimiento.MUCHOS -> BusesEnMovimiento.CUADRO_LLENO_MS
+                else -> BusesEnMovimiento.CUADRO_MS
+            }
+            val falta = intervalo - (System.nanoTime() / 1_000_000 - ultimoCuadro)
+            if (falta > 0) kotlinx.coroutines.delay(falta)
+            // Un solo cuadro: el dibujo queda alineado con la pantalla.
+            val t = androidx.compose.runtime.withFrameMillis { it }
+            ultimoCuadro = System.nanoTime() / 1_000_000
             val cuadro = movimiento.cuadro(quieto)
             vistos = cuadro.size
             seguirIdActual.value?.let { id -> cuadro.firstOrNull { it.id == id } }?.let { b ->
@@ -375,7 +386,6 @@ fun Mapa(
             if (cuadro.isEmpty() && vacio) { kotlinx.coroutines.delay(300); continue }
             vacio = cuadro.isEmpty()
             // Con el mapa inclinado, cada bus usa el dibujo de lado que toca según hacia dónde va y cómo miras el mapa.
-            val camara = mapa?.cameraPosition
             val inclinado = (camara?.tilt ?: 0.0) > INCLINADO
             if (inclinado != deLado) {
                 deLado = inclinado
@@ -384,13 +394,17 @@ fun Mapa(
             }
             val vista = camara?.bearing ?: 0.0
             // setGeoJson rehace la fuente entera (teselado + colocación de iconos) en MapLibre: es lo más caro del mapa.
-            // Si ningún bus se movió de forma visible (~10 cm, 1° de giro) desde el último cuadro, no se manda nada.
+            // Las posiciones se cuantizan al tamaño de un píxel (dp) con el zoom y la latitud de ahora: si ningún bus se
+            // movió de forma visible (ni giró un grado, ni cambió de dibujo de lado), no se manda nada.
+            val latRef = camara?.target?.latitude ?: 4.65
+            val pxLon = 360.0 / (512.0 * Math.pow(2.0, zoomAhora)) / ctx.resources.displayMetrics.density // un píxel físico
+            val pxLat = (pxLon * Math.cos(Math.toRadians(latRef))).coerceAtLeast(1e-9)
             var firma = 1125899906842597L + (if (inclinado) 7L else 0L) + Math.round(vista) * 31L
             for (b in cuadro) {
                 firma = firma * 31 + b.id.hashCode()
-                firma = firma * 31 + Math.round(b.en[0] * 1e6)
-                firma = firma * 31 + Math.round(b.en[1] * 1e6)
-                firma = firma * 31 + Math.round(b.rumbo)
+                firma = firma * 31 + Math.round(b.en[0] / pxLon)
+                firma = firma * 31 + Math.round(b.en[1] / pxLat)
+                firma = firma * 31 + (if (inclinado) Math.round(((b.rumbo - vista) % 360 + 360) % 360 / (360.0 / BusesEnMovimiento.GIROS)) else Math.round(b.rumbo))
                 firma = firma * 31 + (if (b.id == resaltado) 1 else 0) + (if (b.viejo) 2 else 0)
             }
             if (firma == firmaPrevia) continue
@@ -398,10 +412,10 @@ fun Mapa(
             fuente.setGeoJson(FeatureCollection.fromFeatures(cuadro.map { b ->
                 Feature.fromGeometry(Point.fromLngLat(b.en[0], b.en[1])).apply {
                     addStringProperty("id", b.id)
-                    addStringProperty("icono", if (inclinado) BusesEnMovimiento.iconoLado(b.sistema, b.rumbo - vista) else BusesEnMovimiento.icono(b.sistema))
+                    addStringProperty("icono", if (inclinado) BusesEnMovimiento.iconoLado(b.sistemaClave, b.rumbo - vista) else b.icono)
                     addStringProperty("codigo", b.codigo.orEmpty())
-                    addStringProperty("sistema", b.sistema ?: "other")
-                    addStringProperty("etiqueta", "etq|${b.sistema.orEmpty()}|${b.codigo.orEmpty()}")
+                    addStringProperty("sistema", b.sistemaClave)
+                    addStringProperty("etiqueta", b.etiqueta)
                     addNumberProperty("rumbo", if (inclinado) 0.0 else b.rumbo)
                     addNumberProperty("foco", if (b.id == resaltado) 1 else 0)
                     addNumberProperty("viejo", if (b.viejo) 1 else 0)

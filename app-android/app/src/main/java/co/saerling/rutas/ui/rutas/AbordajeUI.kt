@@ -29,10 +29,9 @@ import co.saerling.rutas.ui.*
  * muestra para que elijas. Al elegir, te pregunta dónde te bajas y arranca la guía parada a parada.
  */
 @Composable
-fun TarjetaAbordaje(modifier: Modifier = Modifier) {
+fun TarjetaAbordaje(modifier: Modifier = Modifier, alElegir: (Bus) -> Unit) {
     val estado = Abordaje.estado
     val lista = Abordaje.candidatos
-    var elegido by remember { mutableStateOf<Bus?>(null) }
     if ((estado == Abordaje.Estado.PREGUNTA || estado == Abordaje.Estado.SEGURO) && lista.isNotEmpty() && GuiaViaje.viaje == null) {
         val forma = SuaveShape(22.dp)
         Column(
@@ -45,7 +44,7 @@ fun TarjetaAbordaje(modifier: Modifier = Modifier) {
                 val seguro = estado == Abordaje.Estado.SEGURO
                 val b = lista.first().bus
                 Text(
-                    if (seguro) "Vas en el ${b.code ?: "bus"}${b.toward?.let { " hacia $it" } ?: ""}" else "¿En cuál bus vas?",
+                    if (seguro) "Vas en el ${b.code?.let { codigoVisible(it, b.toward) } ?: "bus"}${b.toward?.let { " hacia $it" } ?: ""}" else "¿En cuál bus vas?",
                     style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text,
                     modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
@@ -63,10 +62,10 @@ fun TarjetaAbordaje(modifier: Modifier = Modifier) {
                     val f = SuaveShape(16.dp)
                     Row(
                         Modifier.clip(f).background(LectorColors.CardHigh).border(1.dp, colorSistema(c.bus.system).copy(alpha = 0.6f), f)
-                            .pressable { Tacto.tic(); elegido = c.bus }.padding(horizontal = 10.dp, vertical = 8.dp),
+                            .pressable { Tacto.tic(); alElegir(c.bus) }.padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Insignia(c.bus.code ?: "?", c.bus.system)
+                        Insignia(codigoVisible(c.bus.code, c.bus.toward), c.bus.system)
                         Spacer(Modifier.width(8.dp))
                         Column {
                             Text(c.bus.toward?.let { "hacia $it" } ?: "Sin destino", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1)
@@ -77,15 +76,17 @@ fun TarjetaAbordaje(modifier: Modifier = Modifier) {
             }
         }
     }
-    elegido?.let { b -> DondeTeBajas(b) { elegido = null } }
 }
 
-/** «¿Dónde te bajas?»: las paradas que le quedan a ese bus; al tocar una, arranca la guía. */
+/**
+ * «¿Dónde te bajas?»: las paradas que le quedan a ese bus; al tocar una, arranca la guía. Su estado (qué bus elegiste)
+ * vive en RutasApp, fuera de la tarjeta animada: si la detección cambia mientras eliges, el diálogo no desaparece.
+ */
 @Composable
-private fun DondeTeBajas(b: Bus, cerrar: () -> Unit) {
+fun DondeTeBajas(b: Bus, cerrar: () -> Unit) {
     val ctx = LocalContext.current
     var paradas by remember(b.id) { mutableStateOf<Pair<Variante, Int>?>(null) }
-    var error by remember { mutableStateOf(false) }
+    var error by remember(b.id) { mutableStateOf(false) }
     LaunchedEffect(b.id) {
         val id = b.routeId ?: run { error = true; return@LaunchedEffect }
         runCatching { Api.ruta(id) }.onSuccess { r ->
@@ -103,7 +104,7 @@ private fun DondeTeBajas(b: Bus, cerrar: () -> Unit) {
     Dialog(onDismissRequest = cerrar) {
         Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(SuaveShape(26.dp)).background(LectorColors.Bg).padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Insignia(b.code ?: "?", b.system, grande = true)
+                Insignia(codigoVisible(b.code, b.toward), b.system, grande = true)
                 Spacer(Modifier.width(10.dp))
                 Text("¿Dónde te bajas?", style = LectorType.Hero, color = LectorColors.Text)
             }

@@ -98,22 +98,17 @@ private fun bucle(desde: Float, hasta: Float, spec: InfiniteRepeatableSpec<Float
     if (co.saerling.rutas.ui.MovimientoReducido.activo) remember(hasta) { mutableFloatStateOf(hasta) }
     else rememberInfiniteTransition(label = label).animateFloat(desde, hasta, spec, label = label)
 
-/** Puntos del grano por semilla: se generan una vez para toda la app (antes, 1400 pares por cada superficie con grano). */
-private val cacheRuido = HashMap<Int, FloatArray>()
-private fun puntosRuido(seed: Int): FloatArray = synchronized(cacheRuido) {
-    cacheRuido.getOrPut(seed) { val r = Random(seed); FloatArray(1400 * 3).also { a -> for (i in 0 until 1400) { a[i * 3] = r.nextFloat(); a[i * 3 + 1] = r.nextFloat(); a[i * 3 + 2] = r.nextFloat() } } }
-}
-
 /* ───────────────────────── Fondos y texturas ───────────────────────── */
 
-/** Grano fino (Magic UI Noise Texture / opensourceui Fine Grain). Se genera una vez y se reutiliza. */
-fun Modifier.noise(alpha: Float = 0.06f, seed: Int = 7): Modifier = drawWithCache {
-    val pts = puntosRuido(seed)
-    onDrawWithContent {
-        drawContent()
-        var i = 0
-        while (i < pts.size) { val b = pts[i + 2]; drawCircle(if (b > .5f) Color.White else Color.Black, 0.8f, Offset(pts[i] * size.width, pts[i + 1] * size.height), alpha * (0.5f + b)); i += 3 }
-    }
+/**
+ * Grano fino (Magic UI Noise Texture / opensourceui Fine Grain): un solo drawRect con el mosaico de grano de 64×64 del
+ * cristal (ui/Cristal.kt), creado una vez. Antes eran 1400 círculos por cuadro. [seed] se conserva por compatibilidad.
+ */
+@Suppress("UNUSED_PARAMETER")
+fun Modifier.noise(alpha: Float = 0.06f, seed: Int = 7): Modifier = drawWithContent {
+    drawContent()
+    // El mosaico cubre cada píxel (los círculos dejaban huecos): a la mitad de opacidad queda igual de sutil.
+    drawRect(co.saerling.rutas.ui.GranoBrush, alpha = (alpha * 0.5f).coerceIn(0f, 1f))
 }
 
 enum class Patron { Puntos, Cuadricula, Rayas, Hexagonos, Diagonal, Milimetrado, Lineas }
