@@ -1,6 +1,5 @@
 package co.saerling.rutas.data
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -73,16 +72,32 @@ object GuiaViaje {
     private var cursor = 0
     private val avisados = mutableSetOf<String>()
     private var largos: Pair<Int, DoubleArray>? = null
+    /** Nombre de la parada donde te bajaste del último bus (para el aviso «Bájate aquí»). */
+    internal var paradaBajada: String? = null; private set
 
     fun empezar(c: Context, it: Itinerary) {
-        viaje = it; tramo = 0; ultima = 0; cursor = 0; largos = null; avisados.clear(); guia = Guia.Esperando
+        viaje = it; tramo = 0; ultima = 0; cursor = 0; largos = null; avisados.clear(); paradaBajada = null; guia = Guia.Esperando
+        // El servicio de la guía sigue la ubicación (en alta precisión): la escucha de la app abierta sobra.
+        Ubicacion.parar(c)
         ContextCompat.startForegroundService(c, Intent(c, GuiaServicio::class.java))
         Ubicacion.actual?.let { yo -> actualizar(yo) }
     }
 
+    /** Termina el viaje y limpia todo (también tras «Llegaste», con el botón «Listo»). */
     fun terminar(c: Context) {
-        viaje = null; guia = Guia.Esperando
+        viaje = null; guia = Guia.Esperando; paradaBajada = null
         c.stopService(Intent(c, GuiaServicio::class.java))
+        if (Visible.en.value) Ubicacion.empezar(c)
+    }
+
+    /**
+     * Llegaste: se apagan el servicio y su GPS, pero se conservan [viaje] y [guia] = [Guia.Llegaste] para que la
+     * pantalla lo muestre hasta que toques «Listo» ([terminar]).
+     */
+    internal fun llegar(c: Context) {
+        guia = Guia.Llegaste
+        c.stopService(Intent(c, GuiaServicio::class.java))
+        if (Visible.en.value) Ubicacion.empezar(c)
     }
 
     fun guiando(it: Itinerary) = viaje?.id == it.id
@@ -93,6 +108,7 @@ object GuiaViaje {
     /** Calcula la guía con una nueva posición y dice qué avisar. */
     internal fun actualizar(yo: Pair<Double, Double>): AvisoGuia {
         val it = viaje ?: return AvisoGuia.NINGUNO
+        if (guia is Guia.Llegaste) return AvisoGuia.NINGUNO
         val ultimo = it.legs.last()
         if (d(yo, ultimo.to) < 120 && (ultimo.mode != "transit" || ultimo.paradas().size <= 2 || ultima >= ultimo.paradas().lastIndex - 1)) { guia = Guia.Llegaste; return AvisoGuia.NINGUNO }
         // Solo hacia adelante: pasas al siguiente tramo al llegar al final del actual (o si ya estás más cerca del siguiente).
@@ -107,11 +123,13 @@ object GuiaViaje {
         }
         val l = it.legs[tramo]
         var aviso = if (tramo != antes && it.legs[antes].mode == "transit" && avisados.add("aqui$antes")) AvisoGuia.BAJA_AQUI else AvisoGuia.NINGUNO
+        if (aviso == AvisoGuia.BAJA_AQUI) paradaBajada = it.legs[antes].to.name
         if (l.mode != "transit") { guia = caminando(l, yo); return aviso }
 
         val ps = l.paradas()
-        // La parada más cercana desde la última alcanzada (nunca hacia atrás).
-        val n = (ultima..ps.lastIndex).minByOrNull { k -> d(yo, ps[k]) } ?: ultima
+        // La parada más cercana desde la última alcanzada (nunca hacia atrás, y a lo sumo 3 más adelante: en una ruta
+        // que vuelve sobre sí misma una parada lejana del recorrido puede quedar cerca en línea recta).
+        val n = (ultima..minOf(ultima + 3, ps.lastIndex)).minByOrNull { k -> d(yo, ps[k]) } ?: ultima
         val enParada = d(yo, ps[n]) < 70
         ultima = maxOf(ultima, when {
             enParada -> n
@@ -141,10 +159,11 @@ object GuiaViaje {
         val path = l.path.filter { p -> p.size >= 2 }
         if (path.size < 2) return Guia.Caminando(tramo, recto)
         val acum = largos?.takeIf { (t, _) -> t == tramo }?.second ?: DoubleArray(path.size).also { a ->
-            for (i in 1 until path.size) a[i] = a[i - 1] + Ubicacion.metros(path[i - 1][0] to path[i - 1][1], path[i][0] to path[i][1])
+            // El trazado viene como [lon, lat].
+            for (i in 1 until path.size) a[i] = a[i - 1] + Ubicacion.metros(path[i - 1][1] to path[i - 1][0], path[i][1] to path[i][0])
             largos = tramo to a
         }
-        val cerca = (cursor until path.size).minByOrNull { i -> Ubicacion.metros(yo, path[i][0] to path[i][1]) } ?: cursor
+        val cerca = (cursor until path.size).minByOrNull { i -> Ubicacion.metros(yo, path[i][1] to path[i][0]) } ?: cursor
         cursor = maxOf(cursor, cerca)
         val largo = acum.last().coerceAtLeast(1.0)
         val hecho = acum[cursor]
@@ -198,37 +217,77 @@ val GIROS_GUIA = mapOf(
 
 /** Servicio en primer plano: GPS con la pantalla apagada y una notificación que se actualiza con la guía. */
 class GuiaServicio : Service() {
+    private var llamada: com.google.android.gms.location.LocationCallback? = null
     private var escucha: LocationListener? = null
+    /** Lo último publicado (título, texto, progreso y tramo): la notificación solo se republica si cambia. */
+    private var ultimaClave: String? = null
     override fun onBind(intent: Intent?): IBinder? = null
 
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACCION_TERMINAR) { GuiaViaje.terminar(this); stopSelf(); return START_NOT_STICKY }
-        // Revivido por el sistema sin viaje, o sin permiso de ubicación (Android 14 lanza error al pedir primer plano): se apaga.
-        if (GuiaViaje.viaje == null || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        crearCanales(this)
+        // Primero el primer plano, SIEMPRE: si se arrancó con startForegroundService y no se llama, Android cierra la
+        // app (aunque luego se apague el servicio). Sin permiso de ubicación, el tipo «location» lanza un error en
+        // Android 14+: entonces se usa el de sincronización solo para cumplir y apagarse enseguida.
+        val permiso = Ubicacion.tienePermiso(this)
+        val v = GuiaViaje.viaje
+        val (t, d) = if (v != null && GuiaViaje.guia !is Guia.Esperando) GuiaViaje.texto(v, GuiaViaje.guia) else "Viaje en curso" to "Buscando tu ubicación…"
+        val noti = notificacion(t, d, false, viaje = v, guia = GuiaViaje.guia)
+        val enPrimerPlano = (permiso && runCatching {
+            ServiceCompat.startForeground(this, NOTI, noti, if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
+        }.isSuccess) || runCatching {
+            ServiceCompat.startForeground(this, NOTI, noti, if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0)
+        }.isSuccess
+        // Revivido por el sistema sin viaje, ya llegaste, o sin permiso de ubicación (aproximada o precisa): se apaga.
+        if (!enPrimerPlano || v == null || !permiso || GuiaViaje.guia is Guia.Llegaste) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf(); return START_NOT_STICKY
         }
-        crearCanales(this)
-        val tipo = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-        ServiceCompat.startForeground(this, NOTI, notificacion("Viaje en curso", "Buscando tu ubicación…", false, viaje = GuiaViaje.viaje, guia = Guia.Esperando), tipo)
-        if (escucha == null && ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            val lm = getSystemService(LOCATION_SERVICE) as LocationManager
-            val l = LocationListener { loc: Location -> alMoverse(loc.latitude to loc.longitude); Abordaje.muestra(loc) }
-            escucha = l
-            for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) runCatching { lm.requestLocationUpdates(p, 4_000L, 10f, l, Looper.getMainLooper()) }
-        }
+        if (llamada == null && escucha == null) escuchar()
         return START_STICKY
     }
 
+    /** GPS de alta precisión (~4 s) con el proveedor combinado de Google o, sin él, GPS y red del LocationManager. */
+    @SuppressLint("MissingPermission")
+    private fun escuchar() {
+        val alLlegar = { loc: Location -> if (Ubicacion.recibir(loc)) alMoverse(loc.latitude to loc.longitude) }
+        if (Ubicacion.hayServiciosGoogle(this)) {
+            val cb = object : com.google.android.gms.location.LocationCallback() {
+                override fun onLocationResult(r: com.google.android.gms.location.LocationResult) { r.lastLocation?.let { alLlegar(it) } }
+            }
+            val ok = runCatching {
+                com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this)
+                    .requestLocationUpdates(Ubicacion.peticion(true), cb, Looper.getMainLooper())
+                true
+            }.getOrDefault(false)
+            if (ok) { llamada = cb; return }
+        }
+        val lm = getSystemService(LOCATION_SERVICE) as LocationManager
+        val l = LocationListener { loc: Location -> alLlegar(loc) }
+        escucha = l
+        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) runCatching { lm.requestLocationUpdates(p, 4_000L, 10f, l, Looper.getMainLooper()) }
+    }
+
     private fun alMoverse(yo: Pair<Double, Double>) {
-        Ubicacion.poner(yo)
         val it = GuiaViaje.viaje ?: run { stopSelf(); return }
+        if (GuiaViaje.guia is Guia.Llegaste) return
         val aviso = GuiaViaje.actualizar(yo)
-        val (t, d) = GuiaViaje.texto(it, GuiaViaje.guia)
-        val fuerte = aviso == AvisoGuia.BAJATE || aviso == AvisoGuia.BAJA_AQUI
-        getSystemService(NotificationManager::class.java).notify(NOTI, notificacion(t, d, aviso != AvisoGuia.NINGUNO, viaje = it, guia = GuiaViaje.guia))
-        if (aviso != AvisoGuia.NINGUNO) vibrar(fuerte)
-        if (GuiaViaje.guia is Guia.Llegaste) { getSystemService(NotificationManager::class.java).notify(NOTI + 1, notificacion("Llegaste", it.legs.last().to.name, true, fija = false)); GuiaViaje.terminar(this) }
+        val g = GuiaViaje.guia
+        val nm = getSystemService(NotificationManager::class.java)
+        if (g is Guia.Llegaste) {
+            nm.notify(NOTI + 1, notificacion("Llegaste", it.legs.last().to.name, true, fija = false))
+            // Se apagan el servicio y el GPS; la pantalla sigue mostrando «Llegaste» hasta que toques «Listo».
+            GuiaViaje.llegar(this)
+            return
+        }
+        val (t, d) = if (aviso == AvisoGuia.BAJA_AQUI) "Bájate aquí" to (GuiaViaje.paradaBajada ?: GuiaViaje.texto(it, g).second) else GuiaViaje.texto(it, g)
+        val clave = "$t|$d|${progresoTotal(it, g).second}|${g.tramoActual}"
+        if (aviso != AvisoGuia.NINGUNO || clave != ultimaClave) {
+            ultimaClave = clave
+            nm.notify(NOTI, notificacion(t, d, aviso != AvisoGuia.NINGUNO, viaje = it, guia = g))
+        }
+        if (aviso != AvisoGuia.NINGUNO) vibrar(aviso == AvisoGuia.BAJATE || aviso == AvisoGuia.BAJA_AQUI)
     }
 
     private fun vibrar(fuerte: Boolean) {
@@ -244,7 +303,10 @@ class GuiaServicio : Service() {
      * bloqueo y, en Samsung, en la Now Bar; antes, una barra de progreso normal con lo mismo.
      */
     private fun notificacion(titulo: String, texto: String, alerta: Boolean, fija: Boolean = true, viaje: Itinerary? = null, guia: Guia = Guia.Esperando): Notification {
-        val abrir = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val abrir = PendingIntent.getActivity(
+            this, NOTI, Intent(this, MainActivity::class.java).putExtra("atajo", "viaje").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val terminar = PendingIntent.getService(this, 1, Intent(this, GuiaServicio::class.java).setAction(ACCION_TERMINAR), PendingIntent.FLAG_IMMUTABLE)
         val canal = if (alerta) CANAL_ALERTA else CANAL_VIAJE
         val tramo = viaje?.let { v -> guia.tramoActual?.let { t -> v.legs.getOrNull(t) } }
@@ -341,8 +403,11 @@ class GuiaServicio : Service() {
         else -> llegada?.let { "${((it - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)} min" }
     }
 
-    /** Círculo del color de la ruta con el bus (o la persona) en blanco: el que avanza por la barra. */
-    private fun rastreador(res: Int, color: Int): android.graphics.drawable.Icon {
+    /** Círculo del color de la ruta con el bus (o la persona) en blanco: el que avanza por la barra. Se guarda por (icono, color). */
+    private val rastreadores = HashMap<Pair<Int, Int>, android.graphics.drawable.Icon>()
+    private fun rastreador(res: Int, color: Int): android.graphics.drawable.Icon = rastreadores.getOrPut(res to color) { dibujarRastreador(res, color) }
+
+    private fun dibujarRastreador(res: Int, color: Int): android.graphics.drawable.Icon {
         val lado = (28 * resources.displayMetrics.density).toInt()
         val bmp = android.graphics.Bitmap.createBitmap(lado, lado, android.graphics.Bitmap.Config.ARGB_8888)
         val c = android.graphics.Canvas(bmp)
@@ -351,8 +416,14 @@ class GuiaServicio : Service() {
         return android.graphics.drawable.Icon.createWithBitmap(bmp)
     }
 
-    /** La insignia de la ruta (código en blanco sobre su color), como en la app. */
+    /** La insignia de la ruta (código en blanco sobre su color), como en la app. Se guarda la última por (código, color). */
+    private var insigniaGuardada: Triple<String, Int, android.graphics.Bitmap>? = null
     private fun insignia(codigo: String, color: Int): android.graphics.Bitmap {
+        insigniaGuardada?.let { (c, k, b) -> if (c == codigo && k == color) return b }
+        return dibujarInsignia(codigo, color).also { insigniaGuardada = Triple(codigo, color, it) }
+    }
+
+    private fun dibujarInsignia(codigo: String, color: Int): android.graphics.Bitmap {
         val d = resources.displayMetrics.density
         val lado = (48 * d).toInt()
         val bmp = android.graphics.Bitmap.createBitmap(lado, lado, android.graphics.Bitmap.Config.ARGB_8888)
@@ -369,13 +440,15 @@ class GuiaServicio : Service() {
         return bmp
     }
 
+    /** La misma hora que en la app (hora() de ui/rutas/Comun.kt): «7:05», «18:40», en hora de Bogotá. */
     private fun horaCorta(iso: String): String = runCatching {
-        java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.of("America/Bogota")).toLocalTime()
-            .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.forLanguageTag("es-CO")))
+        java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.of("America/Bogota")).toLocalTime().let { "%d:%02d".format(it.hour, it.minute) }
     }.getOrDefault("")
 
     override fun onDestroy() {
-        escucha?.let { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(it) }
+        llamada?.let { cb -> runCatching { com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this).removeLocationUpdates(cb) } }
+        llamada = null
+        escucha?.let { l -> runCatching { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(l) } }
         escucha = null
         super.onDestroy()
     }
@@ -384,19 +457,22 @@ class GuiaServicio : Service() {
         const val NOTI = 4101
         const val CANAL_VIAJE = "viaje"
         const val CANAL_ALERTA = "bajarse"
+        /** Recordatorios de salida, novedades y «¿Te subiste a un bus?» (importancia alta). */
+        const val CANAL_RECORDATORIOS = "recordatorios"
         const val ACCION_TERMINAR = "co.saerling.rutas.TERMINAR_VIAJE"
-        /** Los colores de cada sistema (los mismos del mapa), para la notificación. */
+        /** Los colores de cada sistema, idénticos a colorSistema() de ui/rutas/Mapa.kt, para la notificación. */
         fun colorRuta(s: String?): Int = when (s) {
-            "troncal", "dual" -> 0xFFD7262C.toInt(); "zonal_urbano" -> 0xFF2F6FC6.toInt(); "alimentador" -> 0xFF3FA34D.toInt()
-            "zonal_complementario" -> 0xFFF08A24.toInt(); "zonal_especial" -> 0xFF8B5CB8.toInt(); "transmicable" -> 0xFF0FA3A8.toInt()
-            else -> 0xFF8E8E93.toInt()
+            "troncal" -> 0xFFC8323C.toInt(); "dual" -> 0xFFD9733A.toInt(); "zonal_urbano" -> 0xFF3D63C9.toInt()
+            "alimentador" -> 0xFF4E9A55.toInt(); "zonal_complementario" -> 0xFFC99A2E.toInt(); "zonal_especial" -> 0xFF7C62B0.toInt()
+            "transmicable" -> 0xFF2C8C84.toInt()
+            else -> 0xFF8A93A6.toInt()
         }
         fun crearCanales(c: Context) {
             if (Build.VERSION.SDK_INT < 26) return
             val nm = c.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CANAL_VIAJE, "Viaje en curso", NotificationManager.IMPORTANCE_LOW))
             nm.createNotificationChannel(NotificationChannel(CANAL_ALERTA, "Avisos para bajarte", NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) })
-            nm.createNotificationChannel(NotificationChannel("recordatorios", "Recordatorios de salida", NotificationManager.IMPORTANCE_HIGH))
+            nm.createNotificationChannel(NotificationChannel(CANAL_RECORDATORIOS, "Recordatorios de salida", NotificationManager.IMPORTANCE_HIGH))
         }
     }
 }

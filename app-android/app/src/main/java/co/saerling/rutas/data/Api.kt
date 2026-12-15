@@ -7,6 +7,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
+import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
@@ -32,7 +34,18 @@ object ClaveFondo : kotlin.coroutines.CoroutineContext.Key<EnFondo>
 /** Cliente del servidor de Rutas. Las coordenadas salen del teléfono redondeadas a una cuadra (3 decimales). */
 object Api {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
-    private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+    /** Carpeta de la caché HTTP (la pone [iniciar]); sin ella el cliente funciona igual, solo que sin caché en disco. */
+    @Volatile private var carpetaCache: java.io.File? = null
+    private val http: OkHttpClient by lazy {
+        OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS)
+            .apply { carpetaCache?.let { cache(Cache(it, 10L * 1024 * 1024)) } }
+            .build()
+    }
+
+    /** Al abrir la app, antes de la primera consulta: caché HTTP de 10 MB en cacheDir/http (respeta lo que diga el servidor). */
+    fun iniciar(ctx: android.content.Context) {
+        if (carpetaCache == null) carpetaCache = java.io.File(ctx.applicationContext.cacheDir, "http")
+    }
 
     private fun r(n: Double) = String.format(Locale.US, "%.3f", n)
     private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -46,13 +59,18 @@ object Api {
      */
     private suspend inline fun <reified T> get(ruta: String, vigencia: Long = 0L): T {
         if (kotlin.coroutines.coroutineContext[ClaveFondo] == null && simulado == null) Visible.en.first { it }
-        return json.decodeFromString<T>(texto(ruta, vigencia))
+        val cuerpo = texto(ruta, vigencia)
+        val s = serializer<T>()
+        // Las capturas de prueba decodifican en el mismo hilo (Robolectric no espera a otros hilos antes de fotografiar).
+        if (simulado != null) return json.decodeFromString(s, cuerpo)
+        // Algunas respuestas (planes, rutas con su trazado) pesan cientos de KB: se decodifican fuera del hilo principal.
+        return withContext(Dispatchers.Default) { json.decodeFromString(s, cuerpo) }
     }
 
     private class Guardado(val cuerpo: String, val en: Long)
-    /** Últimas respuestas (máximo 64, la más vieja sale primero). */
-    private val memoria = object : LinkedHashMap<String, Guardado>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Guardado>?) = size > 64
+    /** Últimas respuestas, hasta ~4 MB en total (se mide por la longitud del cuerpo; la menos usada sale primero). */
+    private val memoria = object : android.util.LruCache<String, Guardado>(2 * 1024 * 1024) // en caracteres (2 bytes): ~4 MB {
+        override fun sizeOf(key: String, value: Guardado) = value.cuerpo.length.coerceAtLeast(1)
     }
     /** Una petición en curso y cuántas pantallas la esperan: si dos piden lo mismo a la vez, viaja una sola. */
     private class EnCurso(val tarea: kotlinx.coroutines.Deferred<String>, var esperando: Int = 0)
@@ -63,11 +81,11 @@ object Api {
     private suspend fun texto(ruta: String, vigencia: Long): String {
         simulado?.invoke(ruta)?.let { return it }
         val viaje = candado.withLock {
-            if (vigencia > 0) memoria[ruta]?.takeIf { System.currentTimeMillis() - it.en < vigencia }?.let { return it.cuerpo }
+            if (vigencia > 0) memoria.get(ruta)?.takeIf { System.currentTimeMillis() - it.en < vigencia }?.let { return it.cuerpo }
             val v = enCurso.getOrPut(ruta) {
                 EnCurso(alcance.async {
                     try {
-                        descargar(ruta).also { c -> if (vigencia > 0) candado.withLock { memoria[ruta] = Guardado(c, System.currentTimeMillis()) } }
+                        descargar(ruta).also { c -> if (vigencia > 0) candado.withLock { memoria.put(ruta, Guardado(c, System.currentTimeMillis())) } }
                     } finally {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { candado.withLock { enCurso.remove(ruta) } }
                     }
@@ -125,13 +143,19 @@ object Api {
     suspend fun lugares(texto: String, lat: Double?, lon: Double?): List<Place> =
         get("/api/places?q=${q(texto)}" + if (lat != null && lon != null) "&lat=${r(lat)}&lon=${r(lon)}" else "")
 
+    /** La hora de un plan, redondeada al minuto: el mismo viaje pedido dos veces en el mismo minuto es la misma URL. */
+    private fun alMinuto(iso: String): String = runCatching {
+        java.time.OffsetDateTime.parse(iso).truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US))
+    }.getOrDefault(iso)
+
     suspend fun plan(
         desde: Pair<Double, Double>, hasta: Pair<Double, Double>, horaIso: String? = null,
         llegarA: Boolean = false, accesible: Boolean = false, menosTransbordos: Boolean = false, cursor: String? = null,
     ): PlanResult {
         val p = buildString {
             append("/api/plan?fromLat=${r(desde.first)}&fromLon=${r(desde.second)}&toLat=${r(hasta.first)}&toLon=${r(hasta.second)}")
-            if (horaIso != null) append("&time=${q(horaIso)}")
+            if (horaIso != null) append("&time=${q(alMinuto(horaIso))}")
             if (llegarA) append("&arriveBy=1")
             if (accesible) append("&wheelchair=1")
             if (menosTransbordos) append("&maxTransfers=1")

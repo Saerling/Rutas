@@ -99,6 +99,22 @@ object NuevaVersion {
         }
     }
 
+    /**
+     * Al arrancar (en segundo plano): borra los APK descargados en cacheDir/updates que ya están instalados (o son
+     * más viejos que la app), para no dejar decenas de MB en la caché.
+     */
+    fun limpiarDescargas(ctx: Context) {
+        if (paso == Paso.DESCARGANDO || paso == Paso.INSTALANDO) return
+        val carpeta = File(ctx.applicationContext.cacheDir, "updates")
+        val archivos = carpeta.listFiles() ?: return
+        val instalada = codigoActual(ctx)
+        for (f in archivos) {
+            val codigo = Regex("rutas-(\\d+)\\.apk").matchEntire(f.name)?.groupValues?.get(1)?.toLongOrNull()
+            if (codigo == null || instalada >= codigo) runCatching { f.deleteRecursively() }
+        }
+        if (carpeta.listFiles().isNullOrEmpty()) runCatching { carpeta.delete() }
+    }
+
     /** Desde Ajustes → Acerca de. */
     fun buscarAhora(ctx: Context) {
         if (comprobando) return

@@ -19,6 +19,7 @@ import co.saerling.rutas.MainActivity
 import co.saerling.rutas.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -53,6 +54,8 @@ object Abordaje {
     private var callarHasta = 0L
     private var quietoDesde = 0L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** La consulta en curso: una nueva cancela la anterior (no se acumulan si la red va lenta). */
+    private var consulta: Job? = null
 
     fun iniciar(c: Context) {
         activo = c.getSharedPreferences("abordaje", Context.MODE_PRIVATE).getBoolean("activo", true)
@@ -70,7 +73,7 @@ object Abordaje {
     /** Ya eligió o empezó un viaje: se deja de mirar hasta que se baje. */
     fun listo() { callarHasta = System.currentTimeMillis() + 3 * 60_000; olvidar() }
 
-    private fun olvidar() { pistas.clear(); candidatos = emptyList(); estado = Estado.QUIETO }
+    private fun olvidar() { consulta?.cancel(); consulta = null; pistas.clear(); candidatos = emptyList(); estado = Estado.QUIETO }
 
     /** Cada posición nueva del GPS (con la app abierta o durante un viaje guiado). */
     fun muestra(loc: Location) {
@@ -78,7 +81,8 @@ object Abordaje {
         val ahora = System.currentTimeMillis()
         muestras.addLast(Muestra(ahora, loc.latitude, loc.longitude, if (loc.hasSpeed()) loc.speed else -1f))
         while (muestras.isNotEmpty() && ahora - muestras.first().t > 120_000) muestras.removeFirst()
-        if (ahora < callarHasta || GuiaViaje.guia is Guia.EnBus) return
+        // Con un viaje guiado (incluso tras «Llegaste», hasta tocar «Listo») la tarjeta no se muestra: no se consulta.
+        if (ahora < callarHasta || GuiaViaje.viaje != null) return
         if (!enVehiculo(ahora)) {
             if (quietoDesde == 0L) quietoDesde = ahora
             // Quieto o a pie un rato: ya se bajó (o nunca se subió).
@@ -87,7 +91,14 @@ object Abordaje {
         }
         quietoDesde = 0L
         if (estado == Estado.QUIETO) estado = Estado.MIRANDO
-        if (ahora - ultimaConsulta >= CADA_MS) { ultimaConsulta = ahora; scope.launch { consultar(loc.latitude, loc.longitude, ahora) } }
+        // Solo con la app a la vista: en segundo plano la consulta quedaría esperando en Api (no es EnFondo) y se
+        // acumularían; la tarjeta que pregunta en qué bus vas solo existe en pantalla.
+        if (!Visible.en.value) return
+        if (ahora - ultimaConsulta >= CADA_MS) {
+            ultimaConsulta = ahora
+            consulta?.cancel()
+            consulta = scope.launch { consultar(loc.latitude, loc.longitude, ahora) }
+        }
     }
 
     /** A ritmo de vehículo: más de ~13 km/h sostenidos en los últimos 40 s (a pie nadie va así). */
@@ -213,9 +224,13 @@ class ReceptorMovimiento : BroadcastReceiver() {
         if (!subio || GuiaViaje.viaje != null) return
         if (!c.getSharedPreferences("abordaje", Context.MODE_PRIVATE).getBoolean("activo", true)) return
         GuiaServicio.crearCanales(c)
-        val abrir = PendingIntent.getActivity(c, 8, Intent(c, MainActivity::class.java).putExtra("atajo", "abordaje").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(c, GuiaServicio.CANAL_VIAJE).setSmallIcon(R.drawable.ic_noti)
+        val abrir = PendingIntent.getActivity(
+            c, 8, Intent(c, MainActivity::class.java).putExtra("atajo", "abordaje").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(c, GuiaServicio.CANAL_RECORDATORIOS).setSmallIcon(R.drawable.ic_noti)
             .setContentTitle("¿Te subiste a un bus?").setContentText("Abre Rutas y te digo en cuál vas y dónde bajarte.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(abrir).setAutoCancel(true).setTimeoutAfter(10 * 60_000).setCategory(NotificationCompat.CATEGORY_RECOMMENDATION).build()
         runCatching { c.getSystemService(NotificationManager::class.java).notify(4301, n) }
     }

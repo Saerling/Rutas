@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
+import kotlinx.coroutines.launch
 import co.saerling.rutas.data.Guardados
 import co.saerling.rutas.data.Ubicacion
 import co.saerling.rutas.ui.*
@@ -43,13 +44,10 @@ class MainActivity : ComponentActivity() {
         Tacto.iniciar(window.decorView)
         Aspecto.iniciar(applicationContext)
         co.saerling.rutas.ui.mochy.EstiloApp.iniciar(applicationContext)
+        co.saerling.rutas.data.Api.iniciar(applicationContext)
         Guardados.iniciar(applicationContext)
         co.saerling.rutas.ui.rutas.UltimoSaldo.iniciar(applicationContext)
-        co.saerling.rutas.data.GuiaServicio.crearCanales(applicationContext)
-        co.saerling.rutas.data.Vigia.iniciar(applicationContext)
-        co.saerling.rutas.data.MisRutas.iniciar(applicationContext)
-        co.saerling.rutas.data.Abordaje.iniciar(applicationContext)
-        if (co.saerling.rutas.data.Abordaje.activo) co.saerling.rutas.data.Movimiento.registrar(applicationContext)
+        arrancarEnFondo()
         almacen = Almacen.obtener(applicationContext)
         aplicarBarras(oscuro = almacen.modoTema != ModoTema.CLARO)
         if (savedInstanceState == null) { NuevaVersion.alArrancar(applicationContext); co.saerling.rutas.ui.rutas.Atajo.pedir(intent) }
@@ -66,6 +64,35 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         co.saerling.rutas.ui.rutas.Atajo.pedir(intent)
+    }
+
+    /**
+     * Lo que no pinta el primer cuadro va a un hilo aparte (una vez por proceso): canales de notificación, esperas de
+     * la campana, rutas usadas, avisos programados, detección de vehículo y limpieza de APK viejos. La interfaz lee su
+     * estado de Compose y se actualiza sola cuando terminan de cargar (un instante después).
+     */
+    private fun arrancarEnFondo() {
+        if (!arrancado.compareAndSet(false, true)) return
+        val app = applicationContext
+        // Los objetos con estado de Compose se crean aquí, en el hilo principal: si nacieran en el hilo de fondo
+        // después de que la primera composición abrió su snapshot, leerlos en ella lanzaría IllegalStateException.
+        co.saerling.rutas.data.Vigia.esperas; co.saerling.rutas.data.MisRutas.usos
+        co.saerling.rutas.data.Abordaje.estado; co.saerling.rutas.data.Recordatorio.programados
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { co.saerling.rutas.data.GuiaServicio.crearCanales(app) }
+            runCatching { co.saerling.rutas.data.Vigia.iniciar(app) }
+            runCatching { co.saerling.rutas.data.MisRutas.iniciar(app) }
+            runCatching { co.saerling.rutas.data.Recordatorio.iniciar(app) }
+            runCatching {
+                co.saerling.rutas.data.Abordaje.iniciar(app)
+                if (co.saerling.rutas.data.Abordaje.activo) co.saerling.rutas.data.Movimiento.registrar(app)
+            }
+            runCatching { NuevaVersion.limpiarDescargas(app) }
+        }
+    }
+
+    private companion object {
+        val arrancado = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 
     private fun aplicarBarras(oscuro: Boolean) {

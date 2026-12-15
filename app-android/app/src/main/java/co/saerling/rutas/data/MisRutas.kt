@@ -18,6 +18,8 @@ object MisRutas {
     val usos = mutableStateMapOf<String, Int>()
     private val avisados = mutableSetOf<String>()
 
+    /** Sincronizado: el arranque de la app lo llama en segundo plano. */
+    @Synchronized
     fun iniciar(c: Context) {
         if (prefs != null) return
         prefs = c.getSharedPreferences("misrutas", Context.MODE_PRIVATE)

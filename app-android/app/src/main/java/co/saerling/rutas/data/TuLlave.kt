@@ -1,8 +1,17 @@
 package co.saerling.rutas.data
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.nfc.NfcAdapter
 import android.nfc.tech.IsoDep
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -25,6 +34,25 @@ object TuLlave {
 
     fun disponible(a: Activity) = NfcAdapter.getDefaultAdapter(a)?.isEnabled == true
     fun tieneNfc(a: Activity) = NfcAdapter.getDefaultAdapter(a) != null
+
+    /**
+     * Si el NFC está encendido, en vivo y sin sondear: emite el estado actual y luego cada cambio (lo avisa Android
+     * con ACTION_ADAPTER_STATE_CHANGED). Deja de escuchar al dejar de recolectarlo (al salir de la pantalla).
+     * Uso en Compose: `val activo by remember { TuLlave.nfcActivo(ctx) }.collectAsState(initial = false)`.
+     */
+    fun nfcActivo(c: Context): Flow<Boolean> = callbackFlow {
+        val app = c.applicationContext
+        val adaptador = NfcAdapter.getDefaultAdapter(app)
+        trySend(adaptador?.isEnabled == true)
+        if (adaptador == null) { awaitClose { }; return@callbackFlow }
+        val receptor = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, i: Intent) {
+                trySend(i.getIntExtra(NfcAdapter.EXTRA_ADAPTER_STATE, NfcAdapter.STATE_OFF) == NfcAdapter.STATE_ON)
+            }
+        }
+        ContextCompat.registerReceiver(app, receptor, IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED) // lo envía el proceso NFC, no el sistema
+        awaitClose { runCatching { app.unregisterReceiver(receptor) } }
+    }.distinctUntilChanged()
 
     /** Espera a que acerques la tarjeta y la lee. Se cancela al salir de la pantalla. */
     suspend fun leer(a: Activity): Lectura = suspendCancellableCoroutine { cont ->

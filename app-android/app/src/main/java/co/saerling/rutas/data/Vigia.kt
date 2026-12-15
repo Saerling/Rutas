@@ -29,17 +29,21 @@ import kotlinx.serialization.json.Json
 }
 
 /**
- * La campana de Moovit, pero en vivo: en vez de una alarma a una hora fija, un servicio pequeño pregunta cada 20 s
- * cuánto le falta al bus y avisa cuando está por llegar. Se puede apagar en cualquier momento (tocando otra vez la
- * campana, desde Cerca o desde la notificación). Se apaga solo si el bus ya pasó o tras 90 minutos.
+ * La campana de Moovit, pero en vivo: en vez de una alarma a una hora fija, un servicio pequeño pregunta cuánto le
+ * falta al bus (cada 20 s cuando está cerca, hasta cada 3 min cuando falta mucho) y avisa cuando está por llegar.
+ * Se puede apagar en cualquier momento (tocando otra vez la campana, desde Cerca o desde la notificación). Se apaga solo si el bus ya pasó o tras 90 minutos.
  */
 object Vigia {
     private val json = Json { ignoreUnknownKeys = true }
     val esperas = mutableStateListOf<Espera>()
     /** Minutos que faltan para cada espera, según la última consulta. */
     val faltan = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    /** Si el último dato de cada espera era en vivo (para no confundir un salto a horario con «ya pasó»). */
+    val vivo = mutableMapOf<String, Boolean>()
     private var prefs: android.content.SharedPreferences? = null
 
+    /** Sincronizado: lo llaman a la vez el arranque de la app (en segundo plano) y el servicio. */
+    @Synchronized
     fun iniciar(c: Context) {
         if (prefs != null) return
         prefs = c.getSharedPreferences("vigia", Context.MODE_PRIVATE)
@@ -60,7 +64,7 @@ object Vigia {
     }
 
     fun quitar(c: Context, clave: String) {
-        esperas.removeAll { it.clave == clave }; faltan.remove(clave); guardar()
+        esperas.removeAll { it.clave == clave }; faltan.remove(clave); vivo.remove(clave); guardar()
         if (esperas.isEmpty()) c.stopService(Intent(c, VigiaServicio::class.java))
         else c.startService(Intent(c, VigiaServicio::class.java)) // refresca la notificación
     }
@@ -71,17 +75,31 @@ object Vigia {
 class VigiaServicio : Service() {
     private val escena = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var bucle: Job? = null
+    /** Último texto publicado en la notificación fija: solo se vuelve a publicar si cambia. */
+    private var ultimoResumen: String? = null
+    /** Rondas seguidas (con respuesta del servidor) en que la ruta no apareció en el paradero. */
+    private val ausente = HashMap<String, Int>()
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Vigia.iniciar(applicationContext)
         intent?.getStringExtra("quitar")?.let { Vigia.quitar(applicationContext, it) }
         crearCanal(this)
+        GuiaServicio.crearCanales(this) // «Ya pasó» va por el canal de recordatorios, aunque la app no se haya abierto
         val tipo = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-        runCatching { ServiceCompat.startForeground(this, NOTI, resumen(), tipo) }
+        runCatching { ServiceCompat.startForeground(this, NOTI, resumen().also { ultimoResumen = textoResumen() }, tipo) }
         if (Vigia.esperas.isEmpty()) { stopSelf(); return START_NOT_STICKY }
-        if (bucle?.isActive != true) bucle = escena.launch { while (isActive && Vigia.esperas.isNotEmpty()) { revisar(); delay(20_000) }; stopSelf() }
+        if (bucle?.isActive != true) bucle = escena.launch { while (isActive && Vigia.esperas.isNotEmpty()) { revisar(); delay(espera()) }; stopSelf() }
         return START_STICKY
+    }
+
+    /**
+     * Cuánto esperar hasta la próxima consulta, según lo que le falta al bus más próximo para avisar: 15 s por cada
+     * minuto de margen, entre 20 s y 3 min. Sin dato todavía, 20 s.
+     */
+    private fun espera(): Long {
+        val margen = Vigia.esperas.toList().minOfOrNull { e -> Vigia.faltan[e.clave]?.let { it - e.antes } ?: 0 } ?: 0
+        return (margen * 15_000L).coerceIn(20_000L, 180_000L)
     }
 
     private suspend fun revisar() {
@@ -91,15 +109,48 @@ class VigiaServicio : Service() {
             val det = runCatching { withContext(EnFondo) { Api.paradero(e.paradero) } }.getOrNull() ?: continue
             val llegada = det.arrivals.filter { it.code == e.codigo }.minByOrNull { it.minutes ?: Int.MAX_VALUE }
             val m = llegada?.minutes
-            if (m == null) continue
+            if (m == null) {
+                // El servidor respondió pero la ruta, que ya habíamos visto, dejó de aparecer: tras 3 rondas seguidas,
+                // ya pasó (o dejó de operar). Si nunca apareció, se sigue esperando (hasta los 90 minutos).
+                if (Vigia.faltan[e.clave] == null) continue
+                val n = (ausente[e.clave] ?: 0) + 1
+                ausente[e.clave] = n
+                if (n >= 3) yaPaso(nm, e)
+                continue
+            }
+            ausente.remove(e.clave)
+            val antes = Vigia.faltan[e.clave]
+            // Estaba por llegar y ahora el próximo sale mucho después: ese bus pasó sin que alcanzáramos a avisar.
+            // Solo con datos en vivo: pasar de estimado en vivo a horario puede subir los minutos sin que el bus pase.
+            val enVivo = llegada.basis != "scheduled"
+            if (enVivo && Vigia.vivo[e.clave] == true && antes != null && antes <= e.antes + 2 && m > antes + 4) { yaPaso(nm, e); continue }
             Vigia.faltan[e.clave] = m
+            Vigia.vivo[e.clave] = enVivo
             if (m <= e.antes) {
                 nm.notify(e.clave.hashCode(), alerta(e, m, llegada.basis != "scheduled"))
                 vibrar()
                 Vigia.quitar(this, e.clave)
             }
         }
-        if (Vigia.esperas.isNotEmpty()) nm.notify(NOTI, resumen())
+        if (Vigia.esperas.isNotEmpty()) {
+            val t = textoResumen()
+            if (t != ultimoResumen) { ultimoResumen = t; nm.notify(NOTI, resumen()) }
+        }
+    }
+
+    private fun yaPaso(nm: NotificationManager, e: Espera) {
+        ausente.remove(e.clave)
+        val n = NotificationCompat.Builder(this, "recordatorios").setSmallIcon(R.drawable.ic_noti)
+            .setContentTitle("Ya pasó el ${e.codigo}").setContentText("Ya no aparece en ${e.nombre}; quitamos el aviso.")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT).setAutoCancel(true).setContentIntent(abrir()).build()
+        runCatching { nm.notify(e.clave.hashCode(), n) }
+        Vigia.quitar(this, e.clave)
+    }
+
+    /** Lo que muestra la notificación fija (título y texto): sirve para no republicarla si no cambió. */
+    private fun textoResumen(): String {
+        val lista = Vigia.esperas.toList()
+        return lista.joinToString("|") { e -> "${e.clave}=${Vigia.faltan[e.clave]}" }
     }
 
     private fun abrir() = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
