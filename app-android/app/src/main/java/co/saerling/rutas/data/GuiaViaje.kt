@@ -93,11 +93,36 @@ object GuiaViaje {
 
     private fun msDe(iso: String?): Long? = iso?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
 
-    /** Hora del plan para la parada k del tramo t (la del planeador). */
+    /** Horas del plan por parada del último tramo pedido (se calculan una vez por tramo). */
+    private var planCache: Pair<Leg, List<Long?>>? = null
+
+    /**
+     * Hora del plan para la parada k del tramo t. Muchos tramos (alimentadores, zonales) no traen la hora de cada
+     * parada intermedia: se reparte el tiempo del tramo entre sus paradas según la distancia recorrida.
+     */
     fun horaPlan(it: Itinerary, t: Int, k: Int): Long? {
         val l = it.legs.getOrNull(t) ?: return null
+        planCache?.let { (leg, horas) -> if (leg === l) return horas.getOrNull(k) }
         val ps = l.paradas()
-        return msDe(ps.getOrNull(k)?.at) ?: when (k) { 0 -> msDe(l.start); ps.lastIndex -> msDe(l.end); else -> null }
+        val ini = msDe(ps.first().at) ?: msDe(l.start)
+        val fin = msDe(ps.last().at) ?: msDe(l.end)
+        val acum = DoubleArray(ps.size)
+        for (i in 1 until ps.size) acum[i] = acum[i - 1] + d(ps[i - 1], ps[i])
+        // Horas conocidas (las que trae el plan, más la salida y la llegada del tramo); las demás se interpolan entre
+        // la conocida anterior y la siguiente según la distancia, así nunca quedan desordenadas.
+        val conocidas = ps.mapIndexed { i, s -> msDe(s.at) ?: when (i) { 0 -> ini; ps.lastIndex -> fin; else -> null } }
+        val horas = conocidas.mapIndexed { i, h ->
+            h ?: run {
+                val a = (i - 1 downTo 0).firstOrNull { j -> conocidas[j] != null } ?: return@run null
+                val b = (i + 1 until ps.size).firstOrNull { j -> conocidas[j] != null } ?: return@run null
+                val ha = conocidas[a]!!; val hb = conocidas[b]!!
+                val tramoM = acum[b] - acum[a]
+                val fr = if (tramoM > 0) (acum[i] - acum[a]) / tramoM else (i - a).toDouble() / (b - a)
+                ha + ((hb - ha) * fr).toLong()
+            }
+        }
+        planCache = l to horas
+        return horas.getOrNull(k)
     }
 
     /**
@@ -108,17 +133,29 @@ object GuiaViaje {
     fun horaParada(it: Itinerary, t: Int, k: Int, ahora: Long = System.currentTimeMillis()): Long? {
         val plan = horaPlan(it, t, k)
         val g = guia
+        // Esperando el bus: si ya pasó su hora del plan, todo el tramo se corre (sale ahora, como mínimo).
+        if (viaje?.id == it.id && g is Guia.EnParada && g.tramo == t) {
+            val p0 = horaPlan(it, t, 0) ?: return plan
+            return plan?.let { p -> maxOf(p, ahora + (p - p0)) }
+        }
         if (viaje?.id != it.id || g !is Guia.EnBus || g.tramo != t) return plan
         if (k <= g.ultima && !(k == g.ultima && g.enParada)) return plan
         val aqui = horaPlan(it, t, g.ultima) ?: return plan
         val sig = horaPlan(it, t, g.ultima + 1)
-        val planAqui = if (g.enParada || sig == null) aqui else aqui + (sig - aqui) / 2
+        // Entre dos paradas: qué tan cerca vas de la siguiente según tu GPS (no la mitad fija).
+        val ps = it.legs[t].paradas()
+        val yo = Ubicacion.actual
+        val f = if (yo != null && g.ultima + 1 < ps.size) {
+            val a = d(yo, ps[g.ultima]); val b = d(yo, ps[g.ultima + 1])
+            if (a + b > 0) (a / (a + b)).coerceIn(0.0, 1.0) else 0.5
+        } else 0.5
+        val planAqui = if (g.enParada || sig == null) aqui else aqui + ((sig - aqui) * f).toLong()
         val corrida = plan?.let { p -> maxOf(ahora, p + (ahora - planAqui)) }
         if (etaTramo == t && ahora - etaEn < 120_000) {
             etaParadas.getOrNull(k)?.let { h -> return maxOf(h, ahora) }
             // Sin dato del modelo para esta parada (el GPS cayó justo en ella): nunca después de la siguiente con dato.
             val despues = (k + 1 until etaParadas.size).firstNotNullOfOrNull { j -> etaParadas[j] }
-            if (corrida != null && despues != null) return minOf(corrida, despues)
+            if (corrida != null && despues != null) return maxOf(ahora, minOf(corrida, despues))
         }
         return corrida
     }

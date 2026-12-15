@@ -624,7 +624,12 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit, alVerOtras: (() -> Unit)? = n
                 }
                 item("fin") {
                     Row(Modifier.padding(start = Margen - 4.dp, end = Margen, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(48.dp), Alignment.CenterEnd) { Text(hora(it.end), style = LectorType.Label.copy(fontWeight = FontWeight.Medium), color = LectorColors.Muted) }
+                        // Mientras viajas, la llegada estimada (con tu avance y el modelo); si no, la del plan.
+                        var relojFin by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                        if (guiando) LaunchedEffect(Unit) { while (true) { delay(30_000); relojFin = System.currentTimeMillis() } }
+                        val etasFin = GuiaViaje.etaParadas
+                        val fin = remember(guiando, guia, etasFin, relojFin) { if (guiando) GuiaViaje.llegadaEstimada(it, relojFin)?.let(::horaMs) ?: hora(it.end) else hora(it.end) }
+                        Box(Modifier.width(48.dp), Alignment.CenterEnd) { Text(fin, style = LectorType.Label.copy(fontWeight = FontWeight.Medium), color = LectorColors.Muted) }
                         Box(Modifier.width(44.dp), Alignment.Center) {
                             Box(Modifier.size(32.dp).clip(CircleShape).background(LectorColors.Text), Alignment.Center) { Icon(Icons.Rounded.Flag, null, tint = LectorColors.Bg, modifier = Modifier.size(17.dp)) }
                         }

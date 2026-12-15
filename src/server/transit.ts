@@ -39,7 +39,8 @@ function indice(rd: Red): Indice {
       const alias = r.aliases.map(normalizar);
       norm.set(r, { alias, compactos: alias.map((a) => a.replace(/ /g, "")), nombre: normalizar(r.name) });
     }
-    x = { refs, norm, fichas: refs.map((r) => new Set([r.code, ...(r.aliases ?? [])].flatMap(fichas))), rutasParada: new Map() };
+    // También el nombre corto tal como viene en el feed (el planeador lo usa así y a veces difiere del alias).
+    x = { refs, norm, fichas: refs.map((r, i) => new Set([r.code, ...(r.aliases ?? []), rd.rutas[i][1]].filter((c): c is string => typeof c === "string" && c.length > 0).flatMap(fichas))), rutasParada: new Map() };
     indices.set(rd, x);
   }
   return x;
@@ -580,11 +581,13 @@ export async function eta(code: string, lat: number, lon: number, paradas: ([num
       if (n >= 2 && (!mejor || n > mejor.n || (n === mejor.n && dTotal < mejor.d))) mejor = { p, js, n, d: dTotal };
     }
   }
-  if (!mejor) return null;
+  // Sin datos personales en el registro: solo la ruta y el motivo (para saber por qué una app no recibe tiempos).
+  if (!mejor) { console.warn("[eta] sin recorrido que coincida", code, paradas.length); return null; }
   const { p, js } = mejor;
   const validos = js.filter((j): j is number => j !== null);
-  const u = ubicarPunto(rd, p, lat, lon, Math.max(0, validos[0] - 1), validos[validos.length - 1] + 1);
-  if (!u) return null;
+  // El teléfono manda su posición redondeada a 3 decimales (hasta ~80 m): se busca hasta 250 m de la vía.
+  const u = ubicarPunto(rd, p, lat, lon, Math.max(0, validos[0] - 1), validos[validos.length - 1] + 1, 250);
+  if (!u) { console.warn("[eta] posición fuera del recorrido", code); return null; }
   const mc = contexto();
   const t = mc ? tiempos(mc.m, mc.ctx, rd, p, mc.ctx.hora - p.t[u.k] / 3600) : p.t;
   const ub: Ubicado = { patron: p, k: u.k, f: u.f };
