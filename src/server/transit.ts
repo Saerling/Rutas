@@ -1,11 +1,11 @@
 import { humanizeAlert } from "@/transit/alerts";
 import { dedupeRoutes, describeRoute } from "@/transit/codes";
-import type { Alert, Arrival, Bus, Feed, Health, IncomingBus, LiveBus, Nearby, Traffic, TrafficCell, TrafficLevel, Vehicles, RouteDetail, RouteRef, SearchResult, Stop, StopDetail } from "@/transit/types";
+import type { Alert, Arrival, Bus, Feed, Health, IncomingBus, LiveBus, Nearby, Traffic, TrafficCell, TrafficLevel, Vehicles, RouteDetail, RouteLive, RouteRef, SearchResult, Stop, StopDetail, StopsArrivals, StopsBatch } from "@/transit/types";
 
 import type { AlertaRt, Vehiculo } from "./gtfsrt";
 import { conTomTom } from "./tomtom";
 import { contexto, ritmo, tiempos, type Contexto, type Modelo } from "./modelo";
-import { alertas, caminoDesde, decodificar, enVia, faltan, marchas, metros, tramoEntre, normalizar, pasadasHoy, posiciones, red, relojBogota, rumbo, ubicar, type Patron, type Red, type Ubicado } from "./red";
+import { alertas, caminoDesde, enVia, faltan, marchas, metros, tramoEntre, normalizar, pasadasHoy, posiciones, red, relojBogota, rumbo, trazo, ubicar, type EnVia, type Patron, type Posiciones, type Red, type Ubicado } from "./red";
 
 /**
  * Todo sale de los datos abiertos de TransMilenio: el GTFS (índice "red") y sus feeds de GTFS Realtime.
@@ -15,14 +15,49 @@ import { alertas, caminoDesde, decodificar, enVia, faltan, marchas, metros, tram
 const VIEJO_S = 300;
 const iso = (s: number) => new Date(s * 1000).toISOString().replace(/\.\d+Z$/, "Z");
 
+type Mc = { m: Modelo; ctx: Contexto } | null;
+
+/**
+ * Lo que se deriva de la red una sola vez (no en cada petición): la descripción de cada ruta, sus alias normalizados,
+ * sus fichas (para filtrar por código) y, a medida que se piden, las rutas de cada paradero. Una red nueva trae su propio
+ * índice. Los objetos son compartidos: no se modifican.
+ */
+interface Indice {
+  refs: RouteRef[];
+  norm: Map<RouteRef, { alias: string[]; compactos: string[]; nombre: string }>;
+  fichas: Set<string>[];
+  rutasParada: Map<number, RouteRef[]>;
+}
+const indices = new WeakMap<Red, Indice>();
+
+function indice(rd: Red): Indice {
+  let x = indices.get(rd);
+  if (!x) {
+    const refs = rd.rutas.map((r) => describeRoute({ id: r[0], shortName: r[1], longName: r[2], system: r[3] }));
+    const norm = new Map<RouteRef, { alias: string[]; compactos: string[]; nombre: string }>();
+    for (const r of refs) {
+      const alias = r.aliases.map(normalizar);
+      norm.set(r, { alias, compactos: alias.map((a) => a.replace(/ /g, "")), nombre: normalizar(r.name) });
+    }
+    x = { refs, norm, fichas: refs.map((r) => new Set([r.code, ...(r.aliases ?? [])].flatMap(fichas))), rutasParada: new Map() };
+    indices.set(rd, x);
+  }
+  return x;
+}
+
 function ref(rd: Red, i: number): RouteRef {
-  const r = rd.rutas[i];
-  return describeRoute({ id: r[0], shortName: r[1], longName: r[2], system: r[3] });
+  return indice(rd).refs[i];
 }
 
 function rutasDe(rd: Red, parada: number): RouteRef[] {
-  const pats = rd.porParada.get(parada) ?? [];
-  return dedupeRoutes([...new Set(pats.map((p) => p.r))].map((i) => ref(rd, i))).sort((a, b) => a.code.localeCompare(b.code, "es", { numeric: true }));
+  const x = indice(rd);
+  let hecho = x.rutasParada.get(parada);
+  if (!hecho) {
+    const pats = rd.porParada.get(parada) ?? [];
+    hecho = dedupeRoutes([...new Set(pats.map((p) => p.r))].map((i) => ref(rd, i))).sort((a, b) => a.code.localeCompare(b.code, "es", { numeric: true }));
+    x.rutasParada.set(parada, hecho);
+  }
+  return hecho;
 }
 
 function parada(rd: Red, i: number, desde?: { lat: number; lon: number }): Stop {
@@ -63,10 +98,10 @@ export async function search(query: string): Promise<SearchResult> {
   });
   stops.sort((a, b) => a[0] - b[0] || rd.paradas[a[1]][1].length - rd.paradas[b[1]][1].length);
   const qc = q.replace(/ /g, "");
-  const routes = dedupeRoutes(
-    rd.rutas.map((_, i) => ref(rd, i)).filter((r) => r.aliases.some((a) => normalizar(a).replace(/ /g, "").startsWith(qc)) || normalizar(r.name).includes(q)),
-  )
-    .sort((a, b) => Number(!a.aliases.some((x) => normalizar(x) === q)) - Number(!b.aliases.some((x) => normalizar(x) === q)) || a.code.length - b.code.length)
+  const { refs, norm } = indice(rd);
+  const exacta = (r: RouteRef) => norm.get(r)!.alias.includes(q);
+  const routes = dedupeRoutes(refs.filter((r) => { const n = norm.get(r)!; return n.compactos.some((a) => a.startsWith(qc)) || n.nombre.includes(q); }))
+    .sort((a, b) => Number(!exacta(a)) - Number(!exacta(b)) || a.code.length - b.code.length)
     .slice(0, 15);
   return { stops: stops.slice(0, 15).map(([, i]) => parada(rd, i)), routes };
 }
@@ -92,6 +127,11 @@ function feedDe(ts: number): Feed {
   return { asOf: iso(ts), live: Date.now() / 1000 - ts <= VIEJO_S };
 }
 
+/** Sin posiciones (el feed no respondió y no hay ninguna anterior): la hora de ahora, no en vivo. */
+function sinFeed(ahora = Date.now() / 1000): Feed {
+  return { asOf: iso(ahora), live: false };
+}
+
 /** Un vagón se muestra como su estación: el pasajero busca "Héroes", no "Héroes A - 4 ó 6". */
 function publica(rd: Red, k: number): number {
   const padre = rd.paradas[k][6];
@@ -108,14 +148,24 @@ function nombreParada(rd: Red, id: string): string | null {
   return i === undefined ? null : rd.paradas[publica(rd, i)][1];
 }
 
-/** [u]: el recorrido ya calculado (ubicar() actualiza el rastro del bus, así que no se llama dos veces). */
+/** El reporte del bus pegado a la vía de su recorrido, una vez por reporte (lo piden aBus y el camino del bus). */
+const vias = new WeakMap<Vehiculo, { patron: Patron; via: EnVia | null }>();
+function viaDe(v: Vehiculo, u: Ubicado): EnVia | null {
+  const hecho = vias.get(v);
+  if (hecho && hecho.patron === u.patron) return hecho.via;
+  const via = enVia(u.patron, v.lat, v.lon);
+  vias.set(v, { patron: u.patron, via });
+  return via;
+}
+
+/** [u]: el recorrido ya calculado (ubicar() guarda uno por reporte). */
 function aBus(rd: Red, v: Vehiculo, u: Ubicado | null = ubicar(rd, v)): Bus {
   let bearing: number | null = null;
   let nextStop = nombreParada(rd, v.paradaId);
   let lat = v.lat, lon = v.lon;
   if (u) {
     // Sobre la vía: posición pegada a la calle y rumbo de la calle (no la recta entre paraderos).
-    const via = enVia(u.patron, v.lat, v.lon);
+    const via = viaDe(v, u);
     if (via) { lat = via.lat; lon = via.lon; bearing = via.rumbo; }
     if (u.k + 1 < u.patron.s.length) {
       nextStop = rd.paradas[publica(rd, u.patron.s[u.k + 1])][1];
@@ -135,21 +185,23 @@ function aBus(rd: Red, v: Vehiculo, u: Ubicado | null = ubicar(rd, v)): Bus {
 
 const round5 = (x: number) => Math.round(x * 1e5) / 1e5;
 
-export async function stopDetail(stopId: string): Promise<StopDetail | null> {
-  const rd = await red();
-  const i = rd.paradaIdx.get(stopId);
-  if (i === undefined) return null;
-  const objetivo = new Set([i, ...(rd.hijos.get(i) ?? [])]);
-  const ids = new Set([...objetivo].map((k) => rd.paradas[k][0]));
-  const [pos, avisos, mc] = await Promise.all([posiciones().catch(() => null), alertasDe(rd, { paradas: ids }), contexto().catch(() => null)]);
-  const ahora = Date.now() / 1000;
-  const feed = pos ? feedDe(pos.ts) : { asOf: iso(ahora), live: false };
+/** Paradas que cuentan como "este paradero": él y, si es una estación, sus vagones. */
+function objetivoDe(rd: Red, i: number): Set<number> {
+  return new Set([i, ...(rd.hijos.get(i) ?? [])]);
+}
+
+/**
+ * Las próximas llegadas a un paradero: en vivo con los buses ubicados en su recorrido ([pos] solo si el feed está en
+ * vivo) y, para las rutas sin buses ubicados, del horario (próximos 90 min). Máximo 30.
+ */
+function llegadasDe(rd: Red, i: number, pos: Posiciones | null, mc: Mc, ahora: number): Arrival[] {
+  const objetivo = objetivoDe(rd, i);
   const patrones = rd.porParada.get(i) ?? [];
   const llegadas: (Arrival & { _s: number })[] = [];
   const conVivo = new Set<number>();
 
   // En vivo: buses de las rutas que paran aquí, ubicados en su recorrido antes de esta parada.
-  if (pos && feed.live) {
+  if (pos) {
     for (const r of new Set(patrones.map((p) => p.r))) {
       for (const v of pos.porRuta.get(rd.rutas[r][0]) ?? []) {
         if (ahora - v.ts > VIEJO_S) continue;
@@ -173,13 +225,13 @@ export async function stopDetail(stopId: string): Promise<StopDetail | null> {
   }
 
   // Del horario: rutas sin buses ubicados (o todas, si el feed está caído), próximas 90 minutos.
-  const { seg } = relojBogota();
+  const { seg } = relojBogota(ahora * 1000);
   for (const p of patrones) {
     if (conVivo.has(p.r)) continue;
     const j = p.s.findIndex((s, x) => x < p.s.length - 1 && objetivo.has(s));
     if (j < 0) continue;
     const rr = ref(rd, p.r);
-    for (const h of pasadasHoy(rd, p, j).filter((h) => h >= seg - 60 && h <= seg + 90 * 60).slice(0, 4)) {
+    for (const h of pasadasHoy(rd, p, j, ahora * 1000).filter((h) => h >= seg - 60 && h <= seg + 90 * 60).slice(0, 4)) {
       const en = h - seg;
       llegadas.push({
         routeId: rr.id, code: rr.code, aliases: rr.aliases, name: rr.name, system: rr.system,
@@ -189,15 +241,28 @@ export async function stopDetail(stopId: string): Promise<StopDetail | null> {
   }
   llegadas.sort((a, b) => a._s - b._s);
   const vistos = new Set<string>();
-  const arrivals = llegadas
+  return llegadas
     .filter((a) => { const k = `${a.code}|${a.vehicle ?? a.at}`; if (vistos.has(k)) return false; vistos.add(k); return true; })
     .slice(0, 30)
     .map(({ _s, ...a }) => a);
+}
+
+export async function stopDetail(stopId: string): Promise<StopDetail | null> {
+  const rd = await red();
+  const i = rd.paradaIdx.get(stopId);
+  if (i === undefined) return null;
+  const ids = new Set([...objetivoDe(rd, i)].map((k) => rd.paradas[k][0]));
+  const [pos, avisos] = await Promise.all([posiciones().catch(() => null), alertasDe(rd, { paradas: ids })]);
+  const mc = contexto();
+  const ahora = Date.now() / 1000;
+  const feed = pos ? feedDe(pos.ts) : sinFeed(ahora);
+  const vivo = pos && feed.live ? pos : null;
+  const arrivals = llegadasDe(rd, i, vivo, mc, ahora);
 
   const p = rd.paradas[i];
-  const sirven = new Set(patrones.map((x) => rd.rutas[x.r][0]));
-  const incoming: IncomingBus[] = pos && feed.live
-    ? pos.vehiculos
+  const sirven = new Set((rd.porParada.get(i) ?? []).map((x) => rd.rutas[x.r][0]));
+  const incoming: IncomingBus[] = vivo
+    ? vivo.vehiculos
         .filter((v) => sirven.has(v.rutaId) && ahora - v.ts <= VIEJO_S && metros(p[2], p[3], v.lat, v.lon) <= 3000)
         .slice(0, 40)
         .map((v) => vivoDe(rd, v, mc) ?? (() => { const rr = ref(rd, rd.rutaIdx.get(v.rutaId)!); return { ...aBus(rd, v), code: rr.code, system: rr.system }; })())
@@ -206,30 +271,63 @@ export async function stopDetail(stopId: string): Promise<StopDetail | null> {
   return { feed, stop: parada(rd, i), arrivals, incoming, alerts: avisos };
 }
 
+/** Tope de paraderos por consulta en /api/stops?ids=. */
+export const MAX_PARADEROS = 20;
+
+/** Solo las llegadas de varios paraderos a la vez (una sola foto del feed para todos). Los ids que no existen se omiten. */
+export async function stopsArrivals(ids: string[]): Promise<StopsArrivals> {
+  const rd = await red();
+  const pos = await posiciones().catch(() => null);
+  const mc = contexto();
+  const ahora = Date.now() / 1000;
+  const feed = pos ? feedDe(pos.ts) : sinFeed(ahora);
+  const vivo = pos && feed.live ? pos : null;
+  const stops: StopsArrivals["stops"] = [];
+  for (const id of new Set(ids)) {
+    const i = rd.paradaIdx.get(id);
+    if (i !== undefined) stops.push({ id, arrivals: llegadasDe(rd, i, vivo, mc, ahora) });
+  }
+  return { feed, stops };
+}
+
+/** El detalle completo de varios paraderos (lo mismo que /api/stops/{id} para cada uno). Los ids que no existen se omiten. */
+export async function stopsDetail(ids: string[]): Promise<StopsBatch> {
+  const detalles = await Promise.all([...new Set(ids)].map(stopDetail));
+  const stops = detalles.filter((d): d is StopDetail => d !== null);
+  return { feed: stops[0]?.feed ?? (await health()).feed, stops };
+}
+
 function horaTexto(s: number): string {
   const h = Math.floor(s / 3600) % 24, m = Math.floor((s % 3600) / 60);
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-export async function routeDetail(routeId: string): Promise<RouteDetail | null> {
+/**
+ * [live]: solo lo que cambia (feed, buses y avisos) más la ruta (lo mínimo para identificarla), para refrescar una
+ * ruta ya abierta sin volver a bajar su trazo y paradas. [patterns]: añade los recorridos (la web los usa; la app no).
+ */
+export async function routeDetail(routeId: string, opciones: { live?: boolean; patterns?: boolean } = {}): Promise<RouteDetail | RouteLive | null> {
   const rd = await red();
   const r = rd.rutaIdx.get(routeId);
   if (r === undefined) return null;
   const pats = [...(rd.porRuta.get(r) ?? [])].sort((a, b) => cuenta(b) - cuenta(a));
   const main = pats[0];
   if (!main) return null;
-  const hoy = pasadasHoy(rd, main, 0);
-  const semana = pats.reduce((n, p) => n + Object.entries(p.d).reduce((m, [svc, v]) => m + v.length * (rd.servicios[svc]?.dias.reduce((a, b) => a + b, 0) ?? 0), 0), 0);
-  const [pos, avisos, mc] = await Promise.all([posiciones().catch(() => null), alertasDe(rd, { ruta: routeId }), contexto().catch(() => null)]);
+  const [pos, avisos] = await Promise.all([posiciones().catch(() => null), alertasDe(rd, { ruta: routeId })]);
+  const mc = contexto();
   const ahora = Date.now() / 1000;
+  const feed = pos ? feedDe(pos.ts) : sinFeed(ahora);
+  const buses = (pos?.porRuta.get(routeId) ?? []).filter((v) => ahora - v.ts <= VIEJO_S).map((v) => vivoDe(rd, v, mc) ?? aBus(rd, v));
+  if (opciones.live) return { feed, route: ref(rd, r), buses, alerts: avisos };
+  const hoy = pasadasHoy(rd, main, 0);
   return {
-    feed: pos ? feedDe(pos.ts) : { asOf: iso(ahora), live: false },
-    route: { ...ref(rd, r), firstDeparture: hoy.length ? horaTexto(hoy[0]) : null, lastDeparture: hoy.length ? horaTexto(hoy[hoy.length - 1]) : null, tripsPerWeek: semana || null },
-    path: decodificar(main.p),
-    patterns: pats.slice(0, 4).map((p) => ({ path: decodificar(p.p), stops: p.s.map((k) => rd.paradas[k][0]) })),
+    feed,
+    route: { ...ref(rd, r), firstDeparture: hoy.length ? horaTexto(hoy[0]) : null, lastDeparture: hoy.length ? horaTexto(hoy[hoy.length - 1]) : null },
+    path: trazo(main),
+    ...(opciones.patterns ? { patterns: pats.slice(0, 4).map((p) => ({ path: trazo(p), stops: p.s.map((k) => rd.paradas[k][0]) })) } : {}),
     variants: sentidos(rd, pats),
     stops: main.s.map((k) => paradaCorta(rd, k)),
-    buses: (pos?.porRuta.get(routeId) ?? []).filter((v) => ahora - v.ts <= VIEJO_S).map((v) => vivoDe(rd, v, mc) ?? aBus(rd, v)),
+    buses,
     alerts: avisos,
   };
 }
@@ -243,7 +341,7 @@ function sentidos(rd: Red, pats: Patron[]) {
     const toward = rd.paradas[publica(rd, p.s[p.s.length - 1])][1];
     if (vistos.has(toward) || (!hoy.length && out.length)) continue;
     vistos.add(toward);
-    out.push({ toward, stops: p.s.map((k) => paradaCorta(rd, k)), path: decodificar(p.p), departures: [...new Set(hoy.map(horaTexto))] });
+    out.push({ toward, stops: p.s.map((k) => paradaCorta(rd, k)), path: trazo(p), departures: [...new Set(hoy.map(horaTexto))] });
     if (out.length === 4) break;
   }
   return out;
@@ -268,19 +366,41 @@ export async function allAlerts(): Promise<{ alerts: Alert[] }> {
 }
 
 export async function health(): Promise<Health> {
-  const pos = await posiciones();
-  return { feed: feedDe(pos.ts) };
+  const pos = await posiciones().catch(() => null);
+  return { feed: pos ? feedDe(pos.ts) : sinFeed() };
 }
 
 // ───────────────────────── Buses en vivo y tráfico ─────────────────────────
 
 const MIXTO = new Set(["zonal_urbano", "zonal_complementario", "zonal_especial", "alimentador", "other"]);
+/** Lo que el tráfico necesita de un bus: dónde está, de qué sistema es y su velocidad medida. */
+interface Marchante { lat: number; lon: number; kmh?: number | null; system: string }
 /** Un bus quieto entre dos reportes casi siempre está parqueado (patio, terminal o parada larga), no en un trancón. */
-const enMarcha = (b: LiveBus) => b.kmh != null && b.kmh >= 1.5 && MIXTO.has(b.system);
+const enMarcha = (b: Marchante) => b.kmh != null && b.kmh >= 1.5 && MIXTO.has(b.system);
 const nivel = (kmh: number): TrafficLevel => (kmh >= 15 ? "fluido" : kmh >= 8 ? "moderado" : "lento");
 const mediana = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : null; };
 
-function vivoDe(rd: Red, v: Vehiculo, mc: { m: Modelo; ctx: Contexto } | null = null): LiveBus | null {
+/** Lo calculado de un bus por reporte (cada foto trae objetos nuevos): sin el camino, que se arma solo si se pide. */
+const vivos = new WeakMap<Vehiculo, { rd: Red; conModelo: boolean; base: LiveBus | null; camino?: [number, number][] | null }>();
+
+/** [conCamino]: con false el bus va sin `camino` (lo más pesado de la respuesta). */
+function vivoDe(rd: Red, v: Vehiculo, mc: Mc = null, conCamino = true): LiveBus | null {
+  let e = vivos.get(v);
+  if (!e || e.rd !== rd || e.conModelo !== !!mc) {
+    e = { rd, conModelo: !!mc, base: vivoBase(rd, v, mc) };
+    vivos.set(v, e);
+  }
+  if (!e.base) return null;
+  if (!conCamino) return e.base;
+  if (e.camino === undefined) {
+    const u = ubicar(rd, v);
+    const via = u ? viaDe(v, u) : null;
+    e.camino = u && via ? caminoDesde(u.patron, via) : null;
+  }
+  return { ...e.base, camino: e.camino };
+}
+
+function vivoBase(rd: Red, v: Vehiculo, mc: Mc): LiveBus | null {
   const ri = rd.rutaIdx.get(v.rutaId);
   if (ri === undefined) return null;
   const r = ref(rd, ri);
@@ -292,14 +412,25 @@ function vivoDe(rd: Red, v: Vehiculo, mc: { m: Modelo; ctx: Contexto } | null = 
   // El tramo que acaba de recorrer, siguiendo la calle (sirve para pintar el tráfico y animar el bus por la vía).
   let trail: [number, number][] | null = null;
   if (u && m && m.ts === v.ts) {
-    const a = enVia(u.patron, m.desde[1], m.desde[0]), b = enVia(u.patron, v.lat, v.lon);
+    const a = enVia(u.patron, m.desde[1], m.desde[0]), b = viaDe(v, u);
     if (a && b) trail = tramoEntre(u.patron, a, b)?.map(([x, y]) => [round5(x), round5(y)] as [number, number]) ?? null;
   }
   // Ritmo que el modelo espera en el tramo en que va: la app lo usa para mover el bus mientras llega el próximo reporte.
   const expectedKmh = mc && u ? ritmo(mc.m, mc.ctx, rd, u.patron, u.k) : null;
-  const via = u ? enVia(u.patron, v.lat, v.lon) : null;
-  const camino = via ? caminoDesde(u!.patron, via) : null;
-  return { ...aBus(rd, v, u), routeId: v.rutaId, code: r.code, system: r.system, kmh: fresca?.kmh ?? null, from: fresca?.desde ?? null, trail, expectedKmh, camino };
+  return { ...aBus(rd, v, u), routeId: v.rutaId, code: r.code, system: r.system, kmh: fresca?.kmh ?? null, from: fresca?.desde ?? null, trail, expectedKmh, camino: null };
+}
+
+/**
+ * Modo liviano para el tráfico: sin camino, rastro, ritmo esperado ni pegar el punto a la vía (para celdas de ~650 m el
+ * GPS crudo basta). Solo se ubica en su recorrido el bus de tráfico mixto que trae una velocidad medida.
+ */
+function marchaDe(rd: Red, v: Vehiculo): Marchante | null {
+  const ri = rd.rutaIdx.get(v.rutaId);
+  if (ri === undefined) return null;
+  const system = ref(rd, ri).system;
+  const m = marchas.get(v.id);
+  const kmh = m && m.ts === v.ts && v.secuencia > 2 && MIXTO.has(system) && ubicar(rd, v) ? m.kmh : null;
+  return { lat: v.lat, lon: v.lon, kmh, system };
 }
 
 /** El paradero visible más cercano a un punto, para nombrar una zona. */
@@ -313,8 +444,8 @@ function cercano(rd: Red, lat: number, lon: number): string {
   return mejor;
 }
 
-/** Celdas de ~650 m con la mediana de velocidad de los buses en tráfico mixto (mínimo 3 buses). */
-function celdas(rd: Red, buses: LiveBus[], conNombre: (c: { lat: number; lon: number }) => boolean): TrafficCell[] {
+/** Celdas de ~650 m con la mediana de velocidad de los buses en tráfico mixto (mínimo 3 buses), sin nombre (se pone aparte). */
+function celdas(buses: Marchante[]): TrafficCell[] {
   const G = 0.006;
   const grupos = new Map<string, { lat: number[]; lon: number[]; kmh: number[] }>();
   for (const b of buses) {
@@ -329,12 +460,11 @@ function celdas(rd: Red, buses: LiveBus[], conNombre: (c: { lat: number; lon: nu
     if (g.kmh.length < 3) continue;
     const kmh = mediana(g.kmh)!;
     const c = { lat: g.lat.reduce((a, b) => a + b) / g.lat.length, lon: g.lon.reduce((a, b) => a + b) / g.lon.length };
-    out.push({ lat: Math.round(c.lat * 1e5) / 1e5, lon: Math.round(c.lon * 1e5) / 1e5, kmh: Math.round(kmh), n: g.kmh.length, level: nivel(kmh), near: conNombre(c) ? cercano(rd, c.lat, c.lon) : "" });
+    out.push({ lat: Math.round(c.lat * 1e5) / 1e5, lon: Math.round(c.lon * 1e5) / 1e5, kmh: Math.round(kmh), n: g.kmh.length, level: nivel(kmh), near: "" });
   }
   return out;
 }
 
-/** Todos los buses en vía en un radio, con su velocidad y cómo va el tráfico ahí. */
 /** Las fichas de un código: «A215 · D215» → A215, D215; «HK635» → HK635, H635, K635 (igual que MisRutas.fichas en la app). */
 function fichas(codigo: string): string[] {
   const out: string[] = [];
@@ -347,41 +477,65 @@ function fichas(codigo: string): string[] {
   return out;
 }
 
-export async function vehicles(lat: number, lon: number, radio: number, rutas: string[] | null = null): Promise<Vehicles> {
+/** Tope de buses por respuesta de /api/vehicles, y cuántos de ellos (los más cercanos) llevan `camino`. */
+const MAX_BUSES = 200;
+const CON_CAMINO = 30;
+
+const sinTrafico = (): Vehicles["traffic"] => ({ kmh: null, n: 0, level: null, slow: [] });
+
+/**
+ * Todos los buses en vía en un radio, con su velocidad y cómo va el tráfico ahí. Solo los [CON_CAMINO] más cercanos
+ * llevan `camino`. [soloTrafico]: sin buses (lista vacía), solo el tráfico de la zona, calculado en modo liviano.
+ */
+export async function vehicles(lat: number, lon: number, radio: number, rutas: string[] | null = null, soloTrafico = false): Promise<Vehicles> {
   const quiero = rutas ? new Set(rutas.flatMap(fichas)) : null;
-  const [rd, pos, mc] = await Promise.all([red(), posiciones(), contexto().catch(() => null)]);
+  const [rd, pos] = await Promise.all([red(), posiciones().catch(() => null)]);
+  if (!pos) return { feed: sinFeed(), buses: [], traffic: sinTrafico() };
+  const mc = soloTrafico ? null : contexto();
+  const x = indice(rd);
   const ahora = Date.now() / 1000;
-  const cerca: [number, LiveBus][] = [];
+  const cerca: [number, Vehiculo][] = [];
   for (const v of pos.vehiculos) {
     if (ahora - v.ts > VIEJO_S) continue;
     const d = metros(lat, lon, v.lat, v.lon);
     if (d > radio) continue;
+    const ri = rd.rutaIdx.get(v.rutaId);
+    if (ri === undefined) continue;
     if (quiero) {
-      const ri = rd.rutaIdx.get(v.rutaId);
-      if (ri === undefined) continue;
-      const r = ref(rd, ri);
-      if (![r.code, ...(r.aliases ?? [])].flatMap(fichas).some((f) => quiero.has(f))) continue;
+      let sirve = false;
+      for (const f of x.fichas[ri]) if (quiero.has(f)) { sirve = true; break; }
+      if (!sirve) continue;
     }
-    const b = vivoDe(rd, v, mc);
-    if (b) cerca.push([d, b]);
+    cerca.push([d, v]);
   }
   cerca.sort((a, b) => a[0] - b[0]);
-  const buses = cerca.slice(0, 200).map(([, b]) => b);
-  const mixtos = buses.filter(enMarcha).map((b) => b.kmh!);
+  const elegidos = cerca.slice(0, MAX_BUSES);
+  const buses = soloTrafico ? [] : elegidos.map(([, v], k) => vivoDe(rd, v, mc, k < CON_CAMINO)).filter((b): b is LiveBus => b != null);
+  const marchantes: Marchante[] = soloTrafico ? elegidos.map(([, v]) => marchaDe(rd, v)).filter((b): b is Marchante => b != null) : buses;
+  const mixtos = marchantes.filter(enMarcha).map((b) => b.kmh!);
   const kmh = mixtos.length >= 3 ? mediana(mixtos) : null;
-  const slow = celdas(rd, buses, () => true).filter((c) => c.level !== "fluido").sort((a, b) => a.kmh - b.kmh).slice(0, 5);
+  // Se nombran solo las 5 zonas lentas que se devuelven: buscar el paradero de cada celda es lo más caro.
+  const slow = celdas(marchantes).filter((c) => c.level !== "fluido").sort((a, b) => a.kmh - b.kmh).slice(0, 5);
+  for (const c of slow) c.near = cercano(rd, c.lat, c.lon);
   return { feed: feedDe(pos.ts), buses, traffic: { kmh: kmh == null ? null : Math.round(kmh), n: mixtos.length, level: kmh == null ? null : nivel(kmh), slow } };
 }
 
+/** El tráfico de toda la ciudad, calculado una vez por foto del feed (y red). */
+let trafico: { pos: Posiciones; rd: Red; valor: Omit<Traffic, "feed"> } | null = null;
+
 /** Cómo va el tráfico en toda Bogotá, por zonas. */
 export async function traffic(): Promise<Traffic> {
-  const [rd, pos] = await Promise.all([red(), posiciones()]);
-  const ahora = Date.now() / 1000;
-  const buses = pos.vehiculos.filter((v) => ahora - v.ts <= VIEJO_S).map((v) => vivoDe(rd, v)).filter((b): b is LiveBus => b != null);
-  const cells = celdas(rd, buses, () => false);
-  // Solo se nombran las zonas lentas: buscar el paradero de cada celda es lo más caro.
-  for (const c of cells) if (c.level === "lento") c.near = cercano(rd, c.lat, c.lon);
-  const todas = buses.filter(enMarcha).map((b) => b.kmh!);
-  const kmh = todas.length >= 10 ? mediana(todas) : null;
-  return { feed: feedDe(pos.ts), cells, kmh: kmh == null ? null : Math.round(kmh), n: todas.length, tomtom: conTomTom() };
+  const [rd, pos] = await Promise.all([red(), posiciones().catch(() => null)]);
+  if (!pos) return { feed: sinFeed(), cells: [], kmh: null, n: 0, tomtom: conTomTom() };
+  if (!trafico || trafico.pos !== pos || trafico.rd !== rd) {
+    const ahora = Date.now() / 1000;
+    const buses = pos.vehiculos.filter((v) => ahora - v.ts <= VIEJO_S).map((v) => marchaDe(rd, v)).filter((b): b is Marchante => b != null);
+    const cells = celdas(buses);
+    // Solo se nombran las zonas lentas: buscar el paradero de cada celda es lo más caro.
+    for (const c of cells) if (c.level === "lento") c.near = cercano(rd, c.lat, c.lon);
+    const todas = buses.filter(enMarcha).map((b) => b.kmh!);
+    const kmh = todas.length >= 10 ? mediana(todas) : null;
+    trafico = { pos, rd, valor: { cells, kmh: kmh == null ? null : Math.round(kmh), n: todas.length, tomtom: conTomTom() } };
+  }
+  return { feed: feedDe(pos.ts), ...trafico.valor };
 }

@@ -1,11 +1,4 @@
-import { z } from "zod";
-
-const BASE_URL = process.env.CROMA_API_URL ?? "https://api.croma.run";
-const STALE_AFTER_MS = 5 * 60_000;
-
-/** A rider is waiting on the other end, so a slow upstream fails fast instead of hanging the screen. */
-const TIMEOUT_MS = 8_000;
-
+/** Error con código y estado HTTP que las rutas de la API devuelven tal cual (el nombre viene de cuando los datos salían de Croma). */
 export class CromaError extends Error {
   constructor(
     readonly code: string,
@@ -14,41 +7,6 @@ export class CromaError extends Error {
   ) {
     super(message);
   }
-}
-
-const failure = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
-
-export async function croma<S extends z.ZodType>(endpoint: string, body: Record<string, unknown>, schema: S): Promise<z.infer<S>> {
-  const key = process.env.CROMA_API_KEY;
-  if (!key) throw new CromaError("missing_api_key", "Set CROMA_API_KEY in .env.local.", 500);
-
-  let res: Response;
-  try {
-    res = await fetch(`${BASE_URL}/co/transmilenio/${endpoint}/v1`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  } catch (error) {
-    const slow = error instanceof DOMException && error.name === "TimeoutError";
-    throw new CromaError(slow ? "timeout" : "network", slow ? "Croma took too long to answer." : "Could not reach Croma.", slow ? 504 : 502);
-  }
-
-  const json: unknown = await res.json().catch(() => null);
-  const failed = failure.safeParse(json);
-  if (!res.ok || failed.success) {
-    throw new CromaError(failed.success ? failed.data.error.code : `http_${res.status}`, failed.success ? failed.data.error.message : res.statusText);
-  }
-
-  const parsed = schema.safeParse((json as { data?: unknown } | null)?.data);
-  if (!parsed.success) throw new CromaError("unexpected_response", `Unexpected shape from ${endpoint}.`);
-  return parsed.data;
-}
-
-export function isLive(asOf: string, live: boolean | undefined): boolean {
-  if (live === false) return false;
-  return Date.now() - Date.parse(asOf) <= STALE_AFTER_MS;
 }
 
 /** One answer per key for `ttlMs`, shared by every rider on this instance, joining a request already in flight. */
@@ -75,4 +33,75 @@ export function cached<T>(ttlMs: number, graceMs = 0) {
     if (entries.size > 2_000) entries.delete(entries.keys().next().value as string);
     return entry.value;
   };
+}
+
+export interface Renovable<T> {
+  /** El dato: el guardado si está vigente; si venció, el anterior mientras baja el nuevo (si no es más viejo que `maxViejo`). */
+  (): Promise<T>;
+  /** Lo que haya ya, sin esperar (si venció o no hay nada, dispara la descarga en segundo plano). */
+  ya(): T | undefined;
+}
+
+/**
+ * Un dato de una fuente externa que se renueva cada `ttl` sin hacer esperar a nadie (stale-while-revalidate en memoria):
+ * mientras baja el nuevo se sirve el anterior. Si una descarga falla se sigue con el anterior y se reintenta tras
+ * `reintento`, doblando la espera en cada fallo seguido hasta `maxReintento` (por defecto, `ttl`): así un error no queda
+ * guardado todo el `ttl` ni se insiste sin pausa contra una fuente caída o con cupo.
+ */
+export function renovable<T>(
+  o: { ttl: number | ((valor: T) => number); reintento?: number; maxReintento?: number; maxViejo?: number },
+  cargar: () => Promise<T>,
+): Renovable<T> {
+  const ttlDe = (v: T) => (typeof o.ttl === "function" ? o.ttl(v) : o.ttl);
+  const base = o.reintento ?? (typeof o.ttl === "number" ? o.ttl : 60_000);
+  const tope = o.maxReintento ?? (typeof o.ttl === "number" ? o.ttl : base);
+  let ultimo: { en: number; valor: T } | null = null;
+  let enCurso: Promise<T> | null = null;
+  let falloEn = 0;
+  let fallo: unknown = null;
+  let espera = base;
+  let proxima = base;
+
+  const pedir = () => {
+    const p = cargar().then(
+      (valor) => {
+        ultimo = { en: Date.now(), valor };
+        falloEn = 0;
+        proxima = base;
+        return valor;
+      },
+      (e: unknown) => {
+        falloEn = Date.now();
+        fallo = e;
+        espera = proxima;
+        proxima = Math.min(tope, proxima * 2);
+        if (ultimo) return ultimo.valor;
+        throw e;
+      },
+    );
+    enCurso = p;
+    // También marca el rechazo como atendido cuando nadie espera la descarga (la disparó ya()).
+    const soltar = () => { if (enCurso === p) enCurso = null; };
+    p.then(soltar, soltar);
+  };
+
+  const vencido = (ahora: number) => !ultimo || ahora - ultimo.en >= ttlDe(ultimo.valor);
+  const disparar = (ahora: number) => {
+    if (!enCurso && (!falloEn || ahora - falloEn >= espera)) pedir();
+  };
+
+  const obtener = (() => {
+    const ahora = Date.now();
+    if (ultimo && !vencido(ahora)) return Promise.resolve(ultimo.valor);
+    disparar(ahora);
+    if (ultimo && (!enCurso || ahora - ultimo.en < (o.maxViejo ?? Infinity))) return Promise.resolve(ultimo.valor);
+    if (enCurso) return enCurso;
+    return Promise.reject(fallo);
+  }) as Renovable<T>;
+  obtener.ya = () => {
+    const ahora = Date.now();
+    if (vencido(ahora)) disparar(ahora);
+    return ultimo?.valor;
+  };
+  return obtener;
 }

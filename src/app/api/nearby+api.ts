@@ -8,5 +8,5 @@ export function GET(request: Request) {
   const lat = Number(params.get("lat"));
   const lon = Number(params.get("lon"));
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || !inBogota(lat, lon)) return bad("lat and lon must be a point in Bogotá.");
-  return respond(() => nearby(lat, lon), 60);
+  return respond(() => nearby(lat, lon), 60, 300);
 }

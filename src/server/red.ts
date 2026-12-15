@@ -1,4 +1,4 @@
-import { CromaError } from "./croma";
+import { CromaError, renovable } from "./croma";
 import { leerFeed, leerViajes, type AlertaRt, type Vehiculo, type ViajeRt } from "./gtfsrt";
 import { contexto, tiempos } from "./modelo";
 
@@ -44,10 +44,11 @@ export interface Red {
   porRuta: Map<number, Patron[]>;
   porParada: Map<number, Patron[]>;
   nombresNorm: string[];
+  /** Cuántas redes ha cargado esta instancia: las cachés que guardan por índice de recorrido (p.i) lo llevan en la clave. */
+  gen: number;
 }
 
-let cargando: Promise<Red> | null = null;
-let cargadaEn = 0;
+let generacion = 0;
 
 export function normalizar(t: string): string {
   return t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -67,60 +68,55 @@ async function descargar(): Promise<Red> {
     porRuta: new Map(),
     porParada: new Map(),
     nombresNorm: cruda.paradas.map((p) => normalizar(p[1])),
+    gen: ++generacion,
   };
-  cruda.paradas.forEach((p, i) => {
-    const padre = p[6] ? red.paradaIdx.get(p[6]) : undefined;
-    if (padre !== undefined) red.hijos.set(padre, [...(red.hijos.get(padre) ?? []), i]);
-  });
+  const agregar = <K, V>(m: Map<K, V[]>, k: K, v: V) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+  const padreDe = cruda.paradas.map((p) => (p[6] ? red.paradaIdx.get(p[6]) : undefined));
+  padreDe.forEach((padre, i) => { if (padre !== undefined) agregar(red.hijos, padre, i); });
+  // Un patrón por parada (y por la estación de cada vagón), sin repetirlo y en el orden en que aparece.
+  const vistos = new Map<number, Set<Patron>>();
+  const poner = (k: number, p: Patron) => {
+    let v = vistos.get(k);
+    if (!v) { v = new Set(); vistos.set(k, v); }
+    if (!v.has(p)) { v.add(p); agregar(red.porParada, k, p); }
+  };
   for (const p of patrones) {
-    red.porRuta.set(p.r, [...(red.porRuta.get(p.r) ?? []), p]);
+    agregar(red.porRuta, p.r, p);
     for (const s of new Set(p.s)) {
-      red.porParada.set(s, [...(red.porParada.get(s) ?? []), p]);
-      const padre = cruda.paradas[s][6] ? red.paradaIdx.get(cruda.paradas[s][6]) : undefined;
-      if (padre !== undefined) red.porParada.set(padre, [...new Set([...(red.porParada.get(padre) ?? []), p])]);
+      poner(s, p);
+      const padre = padreDe[s];
+      if (padre !== undefined) poner(padre, p);
     }
   }
   return red;
 }
 
-/** Una sola descarga por instancia; se refresca cada 12 h para tomar el GTFS del día. */
-export function red(): Promise<Red> {
-  if (!cargando || Date.now() - cargadaEn > 12 * 3600_000) {
-    const anterior = cargando;
-    cargadaEn = Date.now();
-    cargando = descargar().catch((e) => {
-      cargando = anterior;
-      cargadaEn = 0;
-      if (anterior) return anterior;
-      throw e;
-    });
-  }
-  return cargando;
-}
+/**
+ * Una sola descarga por instancia; se refresca cada 12 h para tomar el GTFS del día. Mientras baja la nueva se sigue
+ * sirviendo la anterior (nadie espera la descarga salvo la primera vez). Si falla, se reintenta a los 15 s, luego 30 s…
+ * hasta cada 10 min.
+ */
+export const red = renovable<Red>({ ttl: 12 * 3600_000, reintento: 15_000, maxReintento: 10 * 60_000 }, descargar);
 
 // ───────────────────────── Tiempo real ─────────────────────────
 
-interface Foto<T> { en: number; dato: Promise<T> }
-const fotos = new Map<string, Foto<unknown>>();
-
-function rt<T>(archivo: string, ttl: number, leer: (b: Uint8Array) => T): Promise<T> {
-  const f = fotos.get(archivo) as Foto<T> | undefined;
-  if (f && Date.now() - f.en < ttl) return f.dato;
-  const dato = fetch(RT + archivo, { signal: AbortSignal.timeout(10_000), headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 15) Rutas/0.2 (+https://github.com/Saerling/Rutas)", Accept: "*/*" } })
-    .then(async (r) => {
-      if (!r.ok) {
-        const cuerpo = (await r.text().catch(() => "")).slice(0, 160).replace(/\s+/g, " ");
-        console.error("[rt]", archivo, r.status, r.headers.get("server"), cuerpo);
-        throw new CromaError("feed_unavailable", `TransMilenio respondió ${r.status}.`, 502);
-      }
-      return leer(new Uint8Array(await r.arrayBuffer()));
-    })
-    .catch((e) => {
-      if (f) return f.dato; // mejor el último que nada; la app ve la hora del dato
-      throw e;
-    });
-  fotos.set(archivo, { en: Date.now(), dato });
-  return dato;
+/**
+ * Un feed de GTFS Realtime con su caché: vigente [ttl]; vencido, se sirve el anterior mientras baja el nuevo, salvo que
+ * tenga más de 8 [ttl] (una instancia que estuvo dormida): entonces se espera el nuevo. Si TransMilenio falla, el último
+ * que haya (la app ve la hora del dato) y se reintenta tras [ttl].
+ */
+function feedRt<T>(archivo: string, ttl: number, leer: (b: Uint8Array) => T) {
+  return renovable<T>({ ttl, reintento: ttl, maxReintento: ttl, maxViejo: ttl * 8 }, () =>
+    fetch(RT + archivo, { signal: AbortSignal.timeout(10_000), headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 15) Rutas/0.2 (+https://github.com/Saerling/Rutas)", Accept: "*/*" } })
+      .then(async (r) => {
+        if (!r.ok) {
+          const cuerpo = (await r.text().catch(() => "")).slice(0, 160).replace(/\s+/g, " ");
+          console.error("[rt]", archivo, r.status, r.headers.get("server"), cuerpo);
+          throw new CromaError("feed_unavailable", `TransMilenio respondió ${r.status}.`, 502);
+        }
+        return leer(new Uint8Array(await r.arrayBuffer()));
+      }),
+  );
 }
 
 export interface Posiciones { ts: number; vehiculos: Vehiculo[]; porRuta: Map<string, Vehiculo[]> }
@@ -136,38 +132,53 @@ export interface Marcha { kmh: number; desde: [number, number]; ts: number }
 const ultimoReporte = new Map<string, { lat: number; lon: number; ts: number }>();
 export const marchas = new Map<string, Marcha>();
 
-function crudas(): Promise<Posiciones> {
-  return rt("positions.pb", RT_TTL_MS, (b) => {
-    const { ts, vehiculos } = leerFeed(b);
-    for (const v of vehiculos) {
-      const antes = ultimoReporte.get(v.id);
-      if (antes && v.ts > antes.ts) {
-        const dt = v.ts - antes.ts;
-        const d = metros(antes.lat, antes.lon, v.lat, v.lon);
-        // Saltos imposibles (GPS que brinca, cambio de bus) no cuentan.
-        if (dt >= 10 && dt <= 300 && d / dt < 25) marchas.set(v.id, { kmh: Math.round((d / dt) * 3.6 * 10) / 10, desde: [antes.lon, antes.lat], ts: v.ts });
-      }
-      if (!antes || v.ts > antes.ts) ultimoReporte.set(v.id, { lat: v.lat, lon: v.lon, ts: v.ts });
+const crudas = feedRt<Posiciones>("positions.pb", RT_TTL_MS, (b) => {
+  const { ts, vehiculos } = leerFeed(b);
+  for (const v of vehiculos) {
+    const antes = ultimoReporte.get(v.id);
+    if (antes && v.ts > antes.ts) {
+      const dt = v.ts - antes.ts;
+      const d = metros(antes.lat, antes.lon, v.lat, v.lon);
+      // Saltos imposibles (GPS que brinca, cambio de bus) no cuentan.
+      if (dt >= 10 && dt <= 300 && d / dt < 25) marchas.set(v.id, { kmh: Math.round((d / dt) * 3.6 * 10) / 10, desde: [antes.lon, antes.lat], ts: v.ts });
     }
-    return { ts, vehiculos, porRuta: new Map() };
-  });
-}
+    if (!antes || v.ts > antes.ts) ultimoReporte.set(v.id, { lat: v.lat, lon: v.lon, ts: v.ts });
+  }
+  return { ts, vehiculos, porRuta: new Map() };
+});
+
+const viajesRt = feedRt("tripupdates.pb", 30_000, leerViajes);
 
 /** Buses con GPS reciente por debajo de esto = el feed de posiciones está caído y se completa con el horario. */
 const POCOS_GPS = 150;
 
+/** Lo armado con la última foto cruda, por tandas de 15 s (los estimados por horario avanzan con el reloj). */
+let armadas: { cruda: Posiciones; tanda: number; valor: Promise<Posiciones> } | null = null;
+
 /**
  * Posiciones de los buses. Si TransMilenio deja de publicar el GPS (pasa: positions.pb queda casi vacío), cada bus
  * que tripupdates.pb dice que va en viaje se ubica sobre su recorrido según la hora de salida y el retraso.
+ * Se arma una vez por foto cruda (y tanda de 15 s), no en cada petición.
  */
 export async function posiciones(): Promise<Posiciones> {
-  const p = await crudas();
+  const cruda = await crudas();
+  const tanda = Math.floor(Date.now() / 15_000);
+  if (!armadas || armadas.cruda !== cruda || armadas.tanda !== tanda) {
+    const valor = armar(cruda);
+    armadas = { cruda, tanda, valor };
+    valor.catch(() => { if (armadas?.valor === valor) armadas = null; });
+  }
+  return armadas.valor;
+}
+
+async function armar(p: Posiciones): Promise<Posiciones> {
   const ahora = Date.now() / 1000;
   let vehiculos = p.vehiculos;
   let ts = p.ts;
   const frescos = vehiculos.filter((v) => ahora - v.ts <= 300);
   if (frescos.length < POCOS_GPS) {
-    const [rd, vj, mc] = await Promise.all([red(), rt("tripupdates.pb", 30_000, leerViajes).catch(() => null), contexto().catch(() => null)]);
+    const [rd, vj] = await Promise.all([red(), viajesRt().catch(() => null)]);
+    const mc = contexto();
     if (vj) {
       const conGps = new Set(frescos.map((v) => v.id));
       // Con el modelo, el avance de cada bus sigue los tiempos reales de cada tramo a esa hora, no solo el horario.
@@ -177,7 +188,10 @@ export async function posiciones(): Promise<Posiciones> {
     }
   }
   const porRuta = new Map<string, Vehiculo[]>();
-  for (const v of vehiculos) porRuta.set(v.rutaId, [...(porRuta.get(v.rutaId) ?? []), v]);
+  for (const v of vehiculos) {
+    const l = porRuta.get(v.rutaId);
+    if (l) l.push(v); else porRuta.set(v.rutaId, [v]);
+  }
   return { ts, vehiculos, porRuta };
 }
 
@@ -214,11 +228,10 @@ function estimados(rd: Red, viajes: ViajeRt[], ahora: number, tiemposDe?: (p: Pa
     const f = t[k + 1] > t[k] ? Math.min(1, Math.max(0, (e - t[k]) / (t[k + 1] - t[k]))) : 0;
     const A = rd.paradas[patron.s[k]], B = rd.paradas[patron.s[k + 1]];
     let lat = A[2] + (B[2] - A[2]) * f, lon = A[3] + (B[3] - A[3]) * f;
-    const ea = enVia(patron, A[2], A[3], 150), eb = enVia(patron, B[2], B[3], 150);
-    const tramo = ea && eb ? tramoEntre(patron, ea, eb, 50_000) : null;
-    if (tramo && tramo.length > 1) {
-      const largos = tramo.slice(1).map((q, i) => metros(tramo[i][1], tramo[i][0], q[1], q[0]));
-      let falta = largos.reduce((a, b) => a + b, 0) * f;
+    const tp = tramoParadas(rd, patron, k);
+    if (tp) {
+      const { tramo, largos } = tp;
+      let falta = tp.total * f;
       for (let i = 0; i < largos.length; i++) {
         if (falta <= largos[i] || i === largos.length - 1) {
           const g = largos[i] > 0 ? Math.min(1, falta / largos[i]) : 0;
@@ -236,11 +249,29 @@ function estimados(rd: Red, viajes: ViajeRt[], ahora: number, tiemposDe?: (p: Pa
   return out;
 }
 
-export function alertas(): Promise<AlertaRt[]> {
-  return rt("alerts.pb", 60_000, (b) => {
-    const ahora = Date.now() / 1000;
-    return leerFeed(b).alertas.filter((a) => a.hasta === null || a.hasta > ahora);
-  });
+/** El trazado entre las paradas k y k+1 del recorrido, con el largo de cada pedazo: igual para todos los buses, se calcula una vez. */
+const tramosParadas = new WeakMap<Patron, Map<number, { tramo: [number, number][]; largos: number[]; total: number } | null>>();
+function tramoParadas(rd: Red, patron: Patron, k: number) {
+  let m = tramosParadas.get(patron);
+  if (!m) { m = new Map(); tramosParadas.set(patron, m); }
+  if (m.has(k)) return m.get(k)!;
+  const A = rd.paradas[patron.s[k]], B = rd.paradas[patron.s[k + 1]];
+  const ea = enVia(patron, A[2], A[3], 150), eb = enVia(patron, B[2], B[3], 150);
+  const tramo = ea && eb ? tramoEntre(patron, ea, eb, 50_000) : null;
+  let r: { tramo: [number, number][]; largos: number[]; total: number } | null = null;
+  if (tramo && tramo.length > 1) {
+    const largos = tramo.slice(1).map((q, i) => metros(tramo[i][1], tramo[i][0], q[1], q[0]));
+    r = { tramo, largos, total: largos.reduce((a, b) => a + b, 0) };
+  }
+  m.set(k, r);
+  return r;
+}
+
+const alertasRt = feedRt("alerts.pb", 60_000, (b) => leerFeed(b).alertas);
+
+export async function alertas(): Promise<AlertaRt[]> {
+  const ahora = Date.now() / 1000;
+  return (await alertasRt()).filter((a) => a.hasta === null || a.hasta > ahora);
 }
 
 // ───────────────────────── Geometría y estimación ─────────────────────────
@@ -273,7 +304,18 @@ export interface Ubicado { patron: Patron; k: number; f: number }
  * Primero con la parada y secuencia que reporta el feed; si no cuadra con la posición, por geometría,
  * usando el rastro para separar ida de vuelta.
  */
+const ubicados = new WeakMap<Vehiculo, { rd: Red; u: Ubicado | null }>();
+
+/** Igual que [ubicarAhora], una vez por reporte: cada foto trae objetos nuevos, así que se guarda por objeto (y red). */
 export function ubicar(rd: Red, v: Vehiculo): Ubicado | null {
+  const hecho = ubicados.get(v);
+  if (hecho && hecho.rd === rd) return hecho.u;
+  const u = ubicarAhora(rd, v);
+  ubicados.set(v, { rd, u });
+  return u;
+}
+
+function ubicarAhora(rd: Red, v: Vehiculo): Ubicado | null {
   const ri = rd.rutaIdx.get(v.rutaId);
   if (ri === undefined) return null;
   if (v.estimado) return { patron: rd.patrones[v.estimado.patron], k: v.estimado.k, f: v.estimado.f };
@@ -371,10 +413,11 @@ export function decodificar(p: string): [number, number][] {
 
 // ───────────────────────── Sobre la vía ─────────────────────────
 
-const trazos = new Map<number, [number, number][]>();
-function trazo(p: Patron): [number, number][] {
-  let t = trazos.get(p.i);
-  if (!t) { t = decodificar(p.p); trazos.set(p.i, t); }
+/** Por objeto: cada red nueva trae patrones nuevos, así que un índice viejo nunca da el trazo de otro recorrido. No se debe modificar. */
+const trazos = new WeakMap<Patron, [number, number][]>();
+export function trazo(p: Patron): [number, number][] {
+  let t = trazos.get(p);
+  if (!t) { t = decodificar(p.p); trazos.set(p, t); }
   return t;
 }
 

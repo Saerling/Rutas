@@ -129,18 +129,28 @@ export interface PlanInput {
 
 const planCache = cached<PlanResult>(60_000);
 
+/**
+ * Una hora con segundos («…T08:15:42.123Z») se lleva al inicio de su minuto: así dos pedidos del mismo minuto comparten la
+ * caché. Hacia atrás, no al más cercano: salir (o llegar) unos segundos antes nunca hace perder un bus.
+ */
+function alMinuto(time: string): string {
+  const ms = Date.parse(time);
+  if (Number.isNaN(ms) || ms % 60_000 === 0) return time;
+  return new Date(Math.floor(ms / 60_000) * 60_000).toISOString().replace(/\.000Z$/, "Z");
+}
+
 export function plan(input: PlanInput): Promise<PlanResult> {
   const params: Record<string, string> = {
     fromPlace: `${input.from.lat},${input.from.lon}`,
     toPlace: `${input.to.lat},${input.to.lon}`,
-    // Moovit-style: many options over a wide window, so riders see every way there, not just the first few.
-    numItineraries: "10",
+    // Moovit-style: several options over a wide window (the app pages for more with the cursor).
+    numItineraries: "6",
     searchWindow: "5400",
     directModes: "WALK",
     maxDirectTime: "2700",
     language: "es",
   };
-  if (input.time) params.time = input.time;
+  if (input.time) params.time = alMinuto(input.time);
   if (input.arriveBy) params.arriveBy = "true";
   if (input.wheelchair) params.pedestrianProfile = "WHEELCHAIR";
   if (input.maxTransfers != null) params.maxTransfers = String(input.maxTransfers);

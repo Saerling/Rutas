@@ -1,3 +1,4 @@
+import { renovable } from "./croma";
 import { metros, relojBogota, type Patron, type Red } from "./red";
 
 /**
@@ -23,9 +24,6 @@ interface ModeloCrudo {
 }
 export interface Modelo extends ModeloCrudo { festSet: Set<string>; col: Record<string, number> }
 
-let cargando: Promise<Modelo | null> | null = null;
-let cargadoEn = 0;
-
 async function bajar(): Promise<Modelo | null> {
   const res = await fetch(MODELO_URL, { signal: AbortSignal.timeout(20_000) });
   if (!res.ok) return null; // todavía no hay modelo publicado
@@ -33,41 +31,41 @@ async function bajar(): Promise<Modelo | null> {
   return { ...m, festSet: new Set(m.festivos), col: Object.fromEntries(m.caracteristicas.map((c, i) => [c, i])) };
 }
 
-/** Una descarga por instancia, renovada cada hora (el modelo se reentrena cada hora). */
-export function modelo(): Promise<Modelo | null> {
-  if (!cargando || Date.now() - cargadoEn > (sinModelo ? 10 * 60_000 : 3600_000)) {
-    cargadoEn = Date.now();
-    const antes = cargando;
-    cargando = bajar().catch(() => (antes ? antes : null)).then((m) => { sinModelo = !m; return m; });
-  }
-  return cargando;
-}
-/** Mientras no hay modelo publicado se vuelve a mirar cada 10 min (así se empieza a usar apenas sale). */
-let sinModelo = false;
+/**
+ * Una descarga por instancia, renovada cada hora (el modelo se reentrena cada hora); mientras no hay modelo publicado
+ * se vuelve a mirar cada 10 min (así se empieza a usar apenas sale). Mientras baja el nuevo se usa el anterior.
+ */
+const cargaModelo = renovable<Modelo | null>({ ttl: (m) => (m ? 3600_000 : 10 * 60_000), reintento: 60_000, maxReintento: 10 * 60_000 }, bajar);
 
-let lluviaFoto: { en: number; mm: Promise<number> } | null = null;
+/** Espera la descarga si aún no hay modelo (para la pantalla de estado). Las consultas de los pasajeros usan [contexto]. */
+export function modelo(): Promise<Modelo | null> {
+  return cargaModelo().catch(() => null);
+}
+
 /** Lluvia de ahora en Bogotá (mm en la última hora), de Open-Meteo; 0 si no responde. */
+const lluvia = renovable<number>({ ttl: 15 * 60_000, reintento: 60_000, maxReintento: 15 * 60_000 }, () =>
+  fetch(LLUVIA_URL, { signal: AbortSignal.timeout(6_000) })
+    .then((r) => r.json())
+    .then((j: { current?: { precipitation?: number } }) => j.current?.precipitation ?? 0),
+);
+
 export function lluviaAhora(): Promise<number> {
-  if (!lluviaFoto || Date.now() - lluviaFoto.en > 15 * 60_000) {
-    lluviaFoto = {
-      en: Date.now(),
-      mm: fetch(LLUVIA_URL, { signal: AbortSignal.timeout(6_000) })
-        .then((r) => r.json())
-        .then((j: { current?: { precipitation?: number } }) => j.current?.precipitation ?? 0)
-        .catch(() => 0),
-    };
-  }
-  return lluviaFoto.mm;
+  return lluvia().catch(() => 0);
 }
 
 export interface Contexto { ms: number; hora: number; dia: number; festivo: number; lluvia: number }
 
-export async function contexto(ms = Date.now()): Promise<{ m: Modelo; ctx: Contexto } | null> {
-  const [m, lluvia] = await Promise.all([modelo(), lluviaAhora()]);
+/**
+ * El modelo y el contexto de ahora, solo si el modelo ya está en memoria: un pasajero nunca espera su descarga (la
+ * dispara en segundo plano y, mientras tanto, se sigue con el horario). Sin lluvia medida aún, 0.
+ */
+export function contexto(ms = Date.now()): { m: Modelo; ctx: Contexto } | null {
+  const m = cargaModelo.ya();
+  const mm = lluvia.ya() ?? 0;
   if (!m) return null;
   const { fecha, dia, seg } = relojBogota(ms);
   const iso = `${fecha.slice(0, 4)}-${fecha.slice(4, 6)}-${fecha.slice(6, 8)}`;
-  return { m, ctx: { ms, hora: seg / 3600, dia, festivo: m.festSet.has(iso) ? 1 : 0, lluvia } };
+  return { m, ctx: { ms, hora: seg / 3600, dia, festivo: m.festSet.has(iso) ? 1 : 0, lluvia: mm } };
 }
 
 function evaluar(m: Modelo, x: number[]): number {
@@ -105,6 +103,7 @@ export function razon(m: Modelo, ctx: Contexto, rd: Red, p: Patron, k: number, h
   return Math.min(6, Math.max(0.15, Math.exp(evaluar(m, x))));
 }
 
+/** Por red (gen) y versión del modelo: un índice de recorrido de otra red o un modelo viejo no se cruzan. */
 const cache = new Map<string, number[]>();
 
 /**
@@ -113,7 +112,7 @@ const cache = new Map<string, number[]>();
  * hora a la que el bus llega a él. Se guardan por 10 minutos.
  */
 export function tiempos(m: Modelo, ctx: Contexto, rd: Red, p: Patron, desdeHora = ctx.hora): number[] {
-  const clave = `${p.i}|${Math.round(desdeHora * 6)}|${ctx.dia}|${ctx.lluvia > 0.2 ? 1 : 0}|${Math.floor(ctx.ms / 600_000)}`;
+  const clave = `${rd.gen}|${m.version}|${p.i}|${Math.round(desdeHora * 6)}|${ctx.dia}|${ctx.lluvia > 0.2 ? 1 : 0}|${Math.floor(ctx.ms / 600_000)}`;
   const hecho = cache.get(clave);
   if (hecho) return hecho;
   const t = [0];
@@ -143,23 +142,16 @@ export function ritmo(m: Modelo, ctx: Contexto, rd: Red, p: Patron, k: number): 
 
 const GH = "https://api.github.com/repos/Saerling/Rutas/releases/tags/";
 interface Activo { name: string; size: number; updated_at: string }
-let ghFoto: { en: number; dato: Promise<{ historial: Activo[] | null; modelo: string | null }> } | null = null;
+const pedirGh = (tag: string) =>
+  fetch(GH + tag, { signal: AbortSignal.timeout(8_000), headers: { Accept: "application/vnd.github+json", "User-Agent": "Rutas", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } })
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ assets?: Activo[]; updated_at?: string; published_at?: string } | null>;
 
-function versiones() {
-  if (!ghFoto || Date.now() - ghFoto.en > 10 * 60_000) {
-    const pedir = (tag: string) =>
-      fetch(GH + tag, { signal: AbortSignal.timeout(8_000), headers: { Accept: "application/vnd.github+json", "User-Agent": "Rutas", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } })
-        .then((r) => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ assets?: Activo[]; updated_at?: string; published_at?: string } | null>;
-    ghFoto = {
-      en: Date.now(),
-      dato: Promise.all([pedir("historial"), pedir("modelo")]).then(([h, m]) => ({
-        historial: h?.assets?.filter((a) => a.name.startsWith("pasos-")) ?? null,
-        modelo: m?.assets?.find((a) => a.name === "modelo.json.gz")?.updated_at ?? null,
-      })),
-    };
-  }
-  return ghFoto.dato;
-}
+const versiones = renovable({ ttl: 10 * 60_000 }, () =>
+  Promise.all([pedirGh("historial"), pedirGh("modelo")]).then(([h, m]) => ({
+    historial: h?.assets?.filter((a) => a.name.startsWith("pasos-")) ?? null,
+    modelo: m?.assets?.find((a) => a.name === "modelo.json.gz")?.updated_at ?? null,
+  })),
+);
 
 /** El próximo entrenamiento: cada hora a los :10, de 5:10 a. m. a 11:10 p. m. (Bogotá). */
 function proximo(ms = Date.now()): string {

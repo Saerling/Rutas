@@ -68,11 +68,19 @@ export async function fileReport(input: ReportInput): Promise<ReportResult> {
 
   const first = scrub(input.message).split("\n")[0].slice(0, 70);
   const where = input.context?.routeCode ?? input.context?.stopName;
-  const res = await fetch(`https://api.github.com/repos/${REPO}/issues`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "rutas-reports", "X-GitHub-Api-Version": "2022-11-28" },
-    body: JSON.stringify({ title: `${REPORT_KINDS[input.kind]}${where ? ` · ${where}` : ""}: ${first}`, body: issueBody(input), labels: [LABEL] }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`https://api.github.com/repos/${REPO}/issues`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "rutas-reports", "X-GitHub-Api-Version": "2022-11-28" },
+      body: JSON.stringify({ title: `${REPORT_KINDS[input.kind]}${where ? ` · ${where}` : ""}: ${first}`, body: issueBody(input), labels: [LABEL] }),
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch (error) {
+    const slow = error instanceof DOMException && error.name === "TimeoutError";
+    console.error("[report]", slow ? "timeout" : "network", error);
+    throw new CromaError(slow ? "timeout" : "reports_failed", slow ? "GitHub took too long to answer." : "Could not file the report.", slow ? 504 : 502);
+  }
   if (!res.ok) {
     console.error("[report]", res.status, await res.text().catch(() => ""));
     throw new CromaError("reports_failed", "Could not file the report.", 502);

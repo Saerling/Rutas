@@ -1,4 +1,4 @@
-import { CromaError } from "./croma";
+import { CromaError, renovable } from "./croma";
 
 /**
  * Tráfico de TomTom (plan gratis MENSUAL: 200 000 mosaicos y 2 500 consultas de incidentes, sin tarjeta). Solo se usa si el servidor
@@ -37,15 +37,15 @@ export interface Incidente {
 
 const TIPO: Record<number, Incidente["kind"]> = { 1: "accidente", 2: "peligro", 3: "peligro", 4: "peligro", 5: "peligro", 6: "trancon", 7: "cierre", 8: "cierre", 9: "obra", 10: "peligro", 11: "peligro", 14: "peligro" };
 
-let cache: { en: number; dato: Promise<Incidente[]> } | null = null;
+const campos = "{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description},from,to,delay}}}";
 
-export function incidentes(): Promise<Incidente[]> {
-  if (!conTomTom()) return Promise.resolve([]);
-  // El plan gratis es MENSUAL (2 500 consultas): una cada 20 min son ~2 200 al mes. La CDN de Vercel guarda lo mismo.
-  if (cache && Date.now() - cache.en < 20 * 60_000) return cache.dato;
-  const anterior = cache;
-  const campos = "{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description},from,to,delay}}}";
-  const dato = fetch(`https://api.tomtom.com/traffic/services/5/incidentDetails?key=${KEY()}&bbox=${BBOX}&fields=${encodeURIComponent(campos)}&language=es-ES&timeValidityFilter=present`, { signal: AbortSignal.timeout(10_000) })
+/**
+ * El plan gratis es MENSUAL (2 500 consultas): una cada 20 min son ~2 200 al mes, y la CDN de Vercel guarda lo mismo.
+ * Mientras baja la nueva se sirve la anterior. Si falla, se reintenta a los 5 min, luego 10 y 20 (nunca más seguido que
+ * eso, así un error no se queda 20 min ni gasta el cupo).
+ */
+const cargar = renovable<Incidente[]>({ ttl: 20 * 60_000, reintento: 5 * 60_000, maxReintento: 20 * 60_000 }, () =>
+  fetch(`https://api.tomtom.com/traffic/services/5/incidentDetails?key=${KEY()}&bbox=${BBOX}&fields=${encodeURIComponent(campos)}&language=es-ES&timeValidityFilter=present`, { signal: AbortSignal.timeout(10_000) })
     .then(async (r) => {
       if (!r.ok) throw new CromaError("traffic_unavailable", `TomTom respondió ${r.status}.`, 502);
       const j = (await r.json()) as { incidents?: { geometry: { type: string; coordinates: unknown }; properties: { id: string; iconCategory: number; magnitudeOfDelay: number; events?: { description: string }[]; from?: string; to?: string; delay?: number } }[] };
@@ -59,8 +59,10 @@ export function incidentes(): Promise<Incidente[]> {
           from: p.from ?? null, to: p.to ?? null, delay: p.delay ?? null, magnitude: p.magnitudeOfDelay ?? 0, lat: mid[1], lon: mid[0], line,
         };
       }).sort((a, b) => b.magnitude - a.magnitude || (b.delay ?? 0) - (a.delay ?? 0));
-    })
-    .catch((e) => { if (anterior) return anterior.dato; throw e; });
-  cache = { en: Date.now(), dato };
-  return dato;
+    }),
+);
+
+export function incidentes(): Promise<Incidente[]> {
+  if (!conTomTom()) return Promise.resolve([]);
+  return cargar();
 }

@@ -1,9 +1,10 @@
-import { CromaError } from "./croma";
+import { CromaError, renovable } from "./croma";
 import { normalizar, red } from "./red";
 
 /**
  * Boletines oficiales de TransMilenio (transmilenio.gov.co): lo mismo que publican en su canal de WhatsApp y en X
- * (cambios de recorrido, cierres de vagones, rutas nuevas), leído de su página pública. Se guarda 15 min.
+ * (cambios de recorrido, cierres de vagones, rutas nuevas), leído de su página pública. Se guarda 15 min; mientras se
+ * renueva se sirve lo anterior, y si la lectura falla se reintenta al minuto (luego 2, 4…, hasta 15 min).
  */
 
 const BASE = "https://www.transmilenio.gov.co";
@@ -52,34 +53,30 @@ async function seccion(ruta: string): Promise<Omit<Boletin, "routes" | "stations
   return out;
 }
 
-let cache: { en: number; dato: Promise<Boletin[]> } | null = null;
+const cargar = renovable<Boletin[]>({ ttl: TTL, reintento: 60_000, maxReintento: TTL }, async () => {
+  const [rd, ...listas] = await Promise.all([red(), ...SECCIONES.map((s) => seccion(s).catch(() => []))]);
+  const todos = listas.flat();
+  if (!todos.length) throw new CromaError("news_unavailable", "No se pudieron leer los boletines.", 502);
+  const codigos = new Set(rd.rutas.flatMap((r) => expandir(r[1])));
+  const estaciones = [...new Set(rd.paradas.filter((p) => p[4] && !p[6]).map((p) => p[1]))].map((n) => [n, normalizar(n)] as const).filter(([, n]) => n.length >= 5);
+  const vistos = new Set<string>();
+  return todos
+    .filter((b) => !vistos.has(b.id) && vistos.add(b.id))
+    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
+    .slice(0, 30)
+    .map((b) => {
+      const t = `${b.title} ${b.summary}`;
+      const routes = [...new Set((t.toUpperCase().match(/\b[A-Z]{1,2}\d{1,3}[A-Z]?\b|\b\d{1,2}-\d{1,2}\b/g) ?? []).filter((c) => codigos.has(c)))];
+      const n = ` ${normalizar(t)} `;
+      const stations = estaciones.filter(([, e]) => n.includes(` ${e} `)).map(([e]) => e).slice(0, 6);
+      return { ...b, routes, stations };
+    })
+    // Solo lo que cambia el servicio: fuera avisos legales, contratación y notas institucionales.
+    .filter((b) => b.routes.length || b.stations.length || SERVICIO.test(normalizar(`${b.title} ${b.summary}`)));
+});
 
 export function boletines(): Promise<Boletin[]> {
-  if (cache && Date.now() - cache.en < TTL) return cache.dato;
-  const anterior = cache;
-  const dato = (async () => {
-    const [rd, ...listas] = await Promise.all([red(), ...SECCIONES.map((s) => seccion(s).catch(() => []))]);
-    const todos = listas.flat();
-    if (!todos.length) throw new CromaError("news_unavailable", "No se pudieron leer los boletines.", 502);
-    const codigos = new Set(rd.rutas.flatMap((r) => expandir(r[1])));
-    const estaciones = [...new Set(rd.paradas.filter((p) => p[4] && !p[6]).map((p) => p[1]))].map((n) => [n, normalizar(n)] as const).filter(([, n]) => n.length >= 5);
-    const vistos = new Set<string>();
-    return todos
-      .filter((b) => !vistos.has(b.id) && vistos.add(b.id))
-      .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
-      .slice(0, 30)
-      .map((b) => {
-        const t = `${b.title} ${b.summary}`;
-        const routes = [...new Set((t.toUpperCase().match(/\b[A-Z]{1,2}\d{1,3}[A-Z]?\b|\b\d{1,2}-\d{1,2}\b/g) ?? []).filter((c) => codigos.has(c)))];
-        const n = ` ${normalizar(t)} `;
-        const stations = estaciones.filter(([, e]) => n.includes(` ${e} `)).map(([e]) => e).slice(0, 6);
-        return { ...b, routes, stations };
-      })
-      // Solo lo que cambia el servicio: fuera avisos legales, contratación y notas institucionales.
-      .filter((b) => b.routes.length || b.stations.length || SERVICIO.test(normalizar(`${b.title} ${b.summary}`)));
-  })().catch((e) => { if (anterior) return anterior.dato; throw e; });
-  cache = { en: Date.now(), dato };
-  return dato;
+  return cargar();
 }
 
 /** DK211 es D211 y K211; los demás códigos son ellos mismos. */

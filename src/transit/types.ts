@@ -100,16 +100,35 @@ export interface RouteDetail {
   route: RouteRef & {
     firstDeparture: string | null;
     lastDeparture: string | null;
-    tripsPerWeek: number | null;
   };
   path: [number, number][];
-  /** Every way the route runs, the busiest first: its line and its stops in order. Absent from servers before 0.0.5. */
+  /** Every way the route runs, the busiest first: its line and its stops in order. Only with ?patterns=1 (and absent from servers before 0.0.5). */
   patterns?: { path: [number, number][]; stops: string[] }[];
   /** Cada sentido o variante: hacia dónde va, sus paradas, su trazo y las salidas de hoy desde la primera parada. */
   variants?: { toward: string; stops: { id: string; name: string; lat: number; lon: number }[]; path: [number, number][]; departures: string[] }[];
   stops: { id: string; name: string; lat: number; lon: number }[];
   buses: Bus[];
   alerts: Alert[];
+}
+
+/** /api/routes/{id}?live=1: solo lo que cambia de una ruta ya abierta (sin trazo, paradas ni sentidos). */
+export interface RouteLive {
+  feed: Feed;
+  route: RouteRef;
+  buses: Bus[];
+  alerts: Alert[];
+}
+
+/** /api/stops?ids=a,b,c&lite=1: solo las llegadas de cada paradero, con una sola foto del feed. */
+export interface StopsArrivals {
+  feed: Feed;
+  stops: { id: string; arrivals: Arrival[] }[];
+}
+
+/** /api/stops?ids=a,b,c: el detalle completo de cada paradero, como /api/stops/{id}. */
+export interface StopsBatch {
+  feed: Feed;
+  stops: StopDetail[];
 }
 
 /** Un bus en vía cerca de ti, con su ruta y la velocidad a la que va (si hay dos reportes seguidos). */

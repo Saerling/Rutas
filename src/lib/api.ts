@@ -69,7 +69,7 @@ export function useSearch(query: string) {
 }
 
 const stopQuery = (id: string) => ({ queryKey: ["stop", id], queryFn: () => get<StopDetail>(`/api/stops/${id}`), staleTime: LIVE });
-const routeQuery = (id: string) => ({ queryKey: ["route", id], queryFn: () => get<RouteDetail>(`/api/routes/${id}`), staleTime: LIVE });
+const routeQuery = (id: string) => ({ queryKey: ["route", id], queryFn: () => get<RouteDetail>(`/api/routes/${id}?patterns=1`), staleTime: LIVE });
 
 export function prefetchStop(id: string) {
   void queryClient.prefetchQuery(stopQuery(id));
