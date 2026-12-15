@@ -616,11 +616,22 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit, alVerOtras: (() -> Unit)? = n
                     }
                 }
                 item("pasos") { Seccion("Tu camino") }
+                val horasPasos = if (!guiando) emptyList() else {
+                    var previa = 0L
+                    it.legs.indices.map { i ->
+                        val plan = runCatching { java.time.OffsetDateTime.parse(it.legs[i].start).toInstant().toEpochMilli() }.getOrNull() ?: previa
+                        val h = maxOf(GuiaViaje.inicioDe(it, i) ?: plan, previa)
+                        previa = h; h
+                    }
+                }
                 items(it.legs.size, key = { i -> "paso$i" }) { i ->
                     val actual = guiando && guia.tramoActual == i
                     // A pie entre dos buses = transbordo: se muestra como tal (Transit, Citymapper).
                     val transbordo = it.legs[i].mode != "transit" && it.legs.getOrNull(i - 1)?.mode == "transit" && it.legs.getOrNull(i + 1)?.mode == "transit"
-                    PasoViaje(it.legs[i], if (actual) guia else null, hecho = guiando && ((guia.tramoActual ?: -1) > i || guia is Guia.Llegaste), Modifier.revelar("paso" + it.id + i, i * 40), transbordo)
+                    // Los tramos ya empezados muestran la hora real en que los empezaste; los que vienen, la del plan
+                    // pero nunca antes que la del paso anterior (si vas tarde, la lista no queda desordenada).
+                    val real = if (guiando) horasPasos.getOrNull(i)?.let(::horaMs) else null
+                    PasoViaje(it.legs[i], if (actual) guia else null, hecho = guiando && ((guia.tramoActual ?: -1) > i || guia is Guia.Llegaste), Modifier.revelar("paso" + it.id + i, i * 40), transbordo, real)
                 }
                 item("fin") {
                     Row(Modifier.padding(start = Margen - 4.dp, end = Margen, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -974,7 +985,7 @@ private fun anguloGiro(t: String) = when (t) {
  * contador, como las subtareas.
  */
 @Composable
-private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, transbordo: Boolean = false) {
+private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, transbordo: Boolean = false, horaReal: String? = null) {
     val actual = guia != null
     val bus = l.mode == "transit"
     val color = if (bus) colorSistema(l.system) else LectorColors.Muted
@@ -986,7 +997,7 @@ private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, t
     Row(modifier.fillMaxWidth().padding(start = Margen - 4.dp, end = Margen).height(IntrinsicSize.Min).alpha(if (hecho) 0.5f else 1f)) {
         // Hora del paso, alineada con el nodo.
         Box(Modifier.width(48.dp).padding(top = 30.dp), Alignment.TopEnd) {
-            Text(hora(l.start), style = LectorType.Label.copy(fontWeight = if (actual) FontWeight.Bold else FontWeight.Medium),
+            Text(horaReal ?: hora(l.start), style = LectorType.Label.copy(fontWeight = if (actual) FontWeight.Bold else FontWeight.Medium),
                 color = if (actual) LectorColors.Text else LectorColors.Muted, maxLines = 1)
         }
         // Riel: hilo fino; el tramo en curso, grueso y del color del bus.
@@ -1131,7 +1142,13 @@ private fun TableroBus(it: Itinerary, guia: Guia) {
     LaunchedEffect(Unit) { while (true) { delay(30_000); reloj = System.currentTimeMillis() } }
     // Horas recalculadas con tu avance y el modelo del servidor (GuiaViaje.horaParada), no las fijas del plan.
     val etas = GuiaViaje.etaParadas
-    val horas = remember(reloj, guia, etas, it.id, t) { ps.indices.map { k -> GuiaViaje.horaParada(it, t, k, reloj) } }
+    val horas = remember(reloj, guia, etas, it.id, t) {
+        val crudas = ps.indices.map { k -> GuiaViaje.horaParada(it, t, k, reloj) }
+        // Nunca desordenadas: cada parada a la misma hora o después de la anterior.
+        val ordenadas = crudas.toMutableList()
+        for (k in 1 until ordenadas.size) { val a = ordenadas[k - 1]; val b = ordenadas[k]; if (a != null && b != null && b < a) ordenadas[k] = a }
+        ordenadas.toList()
+    }
     val bajada = horas.lastOrNull()
     val minutos = bajada?.let { ms -> ((ms - System.currentTimeMillis()) / 60_000).toInt().coerceAtLeast(0) } ?: minutosRestantes(l.end)
     val llegada = remember(reloj, guia, etas, it.id) { GuiaViaje.llegadaEstimada(it, reloj)?.let(::horaMs) ?: hora(it.end) }
@@ -1255,7 +1272,8 @@ private fun ParadaAParada(it: Itinerary, t: Int, guia: Guia, horas: List<String?
     val esperando = guia is Guia.EnParada
     val fin = ps.lastIndex
     val despues = despuesDeBajar(it, t, llegada)
-    // Las que faltan llevan la hora estimada (avance y modelo); las pasadas, la del plan.
+    // Todas salen de GuiaViaje.horaParada: las pasadas con la hora real (o corrida, nunca futura), las que faltan
+    // con la estimada (avance y modelo); la del plan solo si no hay guía.
     fun horaEn(k: Int): String? = horas.getOrNull(k) ?: it.legs[t].paradas()[k].at?.let { a -> hora(a) }
     Column(Modifier.padding(bottom = 4.dp)) {
         // La de subida siempre se ve; si quedaron muchas atrás, se resumen en una línea.
@@ -1276,7 +1294,7 @@ private fun ParadaAParada(it: Itinerary, t: Int, guia: Guia, horas: List<String?
                 destino -> FilaParada(ps[k].name, if (aqui) "Bájate aquí · ya llegaste" else "Bájate aquí", horaEn(k) ?: hora(l.end), color, arriba, abajo,
                     if (aqui) Nodo.BUS else Nodo.DESTINO, l.system, resaltada = true, fuerte = true, alto = 46)
                 aqui -> FilaParada(ps[k].name, "Vas aquí", horaEn(k), color, arriba, abajo, Nodo.BUS, l.system, resaltada = true, fuerte = true, alto = 42)
-                else -> FilaParada(ps[k].name, if (k == 0) "Subiste aquí" else null, if (pasada) ps[k].at?.let { a -> hora(a) } else horaEn(k), color, arriba, abajo,
+                else -> FilaParada(ps[k].name, if (k == 0) "Subiste aquí" else null, horaEn(k), color, arriba, abajo,
                     if (pasada) Nodo.PASADA else Nodo.PARADA, apagada = pasada, alto = if (k == 0) 40 else 36)
             }
             // En marcha entre dos paradas: tu bus va en medio, con «Vas aquí».

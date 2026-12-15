@@ -81,6 +81,12 @@ object GuiaViaje {
      * Tiempos en vivo del tramo en bus (del modelo del servidor): hora estimada (epoch ms) de cada parada de
      * [Leg.paradas], null las pasadas. [etaEn] es cuándo se pidió; vale 2 minutos (luego se estima con el avance).
      */
+    /** Hora real (epoch ms) en que pasaste cada parada («tramo|parada») y en que empezaste cada tramo. */
+    val pasadas = androidx.compose.runtime.mutableStateMapOf<String, Long>()
+    val inicios = androidx.compose.runtime.mutableStateMapOf<Int, Long>()
+    /** Hora real en que empezaste el tramo [t] de este viaje (null si aún no llegas a él). */
+    fun inicioDe(it: Itinerary, t: Int): Long? = if (viaje?.id == it.id) inicios[t] else null
+
     var etaTramo by mutableStateOf(-1); private set
     var etaParadas by mutableStateOf<List<Long?>>(emptyList()); private set
     var etaModelo by mutableStateOf(false); private set
@@ -138,8 +144,13 @@ object GuiaViaje {
             val p0 = horaPlan(it, t, 0) ?: return plan
             return plan?.let { p -> maxOf(p, ahora + (p - p0)) }
         }
+        if (viaje?.id == it.id && g.tramoActual.let { a -> a != null && t < a } || (g is Guia.Llegaste && viaje?.id == it.id)) {
+            // Tramo ya hecho: las horas reales registradas; si alguna falta, nunca una hora que aún no llega.
+            return pasadas["$t|$k"] ?: plan?.let { p -> minOf(p, ahora) }
+        }
         if (viaje?.id != it.id || g !is Guia.EnBus || g.tramo != t) return plan
-        if (k <= g.ultima && !(k == g.ultima && g.enParada)) return plan
+        val pasada = k <= g.ultima && !(k == g.ultima && g.enParada)
+        if (pasada) pasadas["$t|$k"]?.let { real -> return real }
         val aqui = horaPlan(it, t, g.ultima) ?: return plan
         val sig = horaPlan(it, t, g.ultima + 1)
         // Entre dos paradas: qué tan cerca vas de la siguiente según tu GPS (no la mitad fija).
@@ -150,6 +161,9 @@ object GuiaViaje {
             if (a + b > 0) (a / (a + b)).coerceIn(0.0, 1.0) else 0.5
         } else 0.5
         val planAqui = if (g.enParada || sig == null) aqui else aqui + ((sig - aqui) * f).toLong()
+        // Paradas ya pasadas: la hora real en que pasaste; si no se registró (empezaste la guía ya en el bus), la del
+        // plan corrida por tu adelanto o atraso, y nunca después de ahora.
+        if (pasada) return plan?.let { p -> minOf(ahora, p + (ahora - planAqui)) }
         val corrida = plan?.let { p -> maxOf(ahora, p + (ahora - planAqui)) }
         if (etaTramo == t && ahora - etaEn < 120_000) {
             etaParadas.getOrNull(k)?.let { h -> return maxOf(h, ahora) }
@@ -200,7 +214,7 @@ object GuiaViaje {
 
     fun empezar(c: Context, it: Itinerary) {
         viaje = it; tramo = 0; ultima = 0; cursor = 0; largos = null; avisados.clear(); paradaBajada = null; guia = Guia.Esperando
-        etaTramo = -1; etaParadas = emptyList()
+        etaTramo = -1; etaParadas = emptyList(); pasadas.clear(); inicios.clear(); inicios[0] = System.currentTimeMillis()
         // El servicio de la guía sigue la ubicación (en alta precisión): la escucha de la app abierta sobra.
         Ubicacion.parar(c)
         ContextCompat.startForegroundService(c, Intent(c, GuiaServicio::class.java))
@@ -209,7 +223,7 @@ object GuiaViaje {
 
     /** Termina el viaje y limpia todo (también tras «Llegaste», con el botón «Listo»). */
     fun terminar(c: Context) {
-        viaje = null; guia = Guia.Esperando; paradaBajada = null; etaTramo = -1; etaParadas = emptyList()
+        viaje = null; guia = Guia.Esperando; paradaBajada = null; etaTramo = -1; etaParadas = emptyList(); pasadas.clear(); inicios.clear()
         c.stopService(Intent(c, GuiaServicio::class.java))
         if (Visible.en.value) Ubicacion.empezar(c)
     }
@@ -243,7 +257,14 @@ object GuiaViaje {
             val alFinal = d(yo, l.to)
             // En bus solo se pasa al siguiente tramo al llegar a la parada de bajada (antes, con un transbordo corto,
             // decía «bájate aquí» hasta 400 m antes).
-            if (alFinal < 80 || (l.mode != "transit" && d(yo, sig.to) < alFinal && alFinal < 400)) { tramo++; ultima = 0; cursor = 0 } else break
+            if (alFinal < 80 || (l.mode != "transit" && d(yo, sig.to) < alFinal && alFinal < 400)) {
+                // Al bajarte, la parada de bajada queda con la hora real en que llegaste.
+                // Solo si ya te veníamos siguiendo (no al empezar la guía a mitad del viaje ni tras un corte largo).
+                val siguiendo = guia !is Guia.Esperando
+                if (siguiendo && l.mode == "transit") pasadas.getOrPut("$tramo|${l.paradas().lastIndex}") { System.currentTimeMillis() }
+                tramo++; ultima = 0; cursor = 0
+                if (siguiendo && it.legs[tramo].mode != "transit") inicios.getOrPut(tramo) { System.currentTimeMillis() }
+            } else break
         }
         val l = it.legs[tramo]
         var aviso = if (tramo != antes && it.legs[antes].mode == "transit" && avisados.add("aqui$antes")) AvisoGuia.BAJA_AQUI else AvisoGuia.NINGUNO
@@ -255,6 +276,7 @@ object GuiaViaje {
         // que vuelve sobre sí misma una parada lejana del recorrido puede quedar cerca en línea recta).
         val n = (ultima..minOf(ultima + 3, ps.lastIndex)).minByOrNull { k -> d(yo, ps[k]) } ?: ultima
         val enParada = d(yo, ps[n]) < 70
+        val ultimaAntes = ultima
         ultima = maxOf(ultima, when {
             enParada -> n
             n < ps.lastIndex && d(yo, ps[n + 1]) < d(ps[n], ps[n + 1]) -> n
@@ -268,6 +290,15 @@ object GuiaViaje {
             return aviso
         }
         val bajar = faltan <= 1
+        // Horas reales: la de subida (cuando el bus arranca contigo) y la de cada parada que vas pasando.
+        // Solo si ya te veníamos siguiendo en este tramo: si empezaste la guía ya dentro del bus, esas horas no se saben.
+        val ahora = System.currentTimeMillis()
+        val previa = guia
+        val seguia = (previa is Guia.EnBus && previa.tramo == tramo) || (previa is Guia.EnParada && previa.tramo == tramo)
+        if (seguia) {
+            if (previa is Guia.EnParada) { pasadas.getOrPut("$tramo|0") { ahora }; inicios.getOrPut(tramo) { ahora } }
+            for (k in (ultimaAntes + 1)..ultima) pasadas.getOrPut("$tramo|$k") { ahora }
+        }
         guia = Guia.EnBus(tramo, ultima, total, enParada && n == ultima, faltan, bajar)
         if (aviso != AvisoGuia.NINGUNO) return aviso
         return when {
