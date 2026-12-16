@@ -63,7 +63,8 @@ fun formaPortada(escala: Float): androidx.compose.ui.graphics.Shape = SuaveShape
 
 /**
  * Fondo vivo (pseudo liquid glass): manchas de luz muy suaves que derivan despacio detrás de las pestañas; el cristal
- * de la barra las desenfoca y refracta. Se mueve a 15 fps (no hace falta más para algo tan lento) y se queda quieto
+ * de la barra las desenfoca y refracta. Se mueve a 5 fps (da una vuelta cada 40 s: a 15 fps redibujaba la pantalla
+ * entera, con el cristal encima, sin que se notara la diferencia) y se queda quieto
  * con «Quitar animaciones».
  */
 @Composable
@@ -73,7 +74,7 @@ fun FondoVivo(modo: FondoApp, modifier: Modifier = Modifier, fijo: Boolean = fal
     LaunchedEffect(fijo) {
         if (fijo || MovimientoReducido.activo) return@LaunchedEffect
         // Va con el reloj de fotogramas: con la app en segundo plano o la pantalla apagada se detiene (no gasta batería).
-        while (true) { androidx.compose.runtime.withFrameMillis { }; kotlinx.coroutines.delay(66); t.floatValue += 0.066f / 40f }
+        while (true) { androidx.compose.runtime.withFrameMillis { }; kotlinx.coroutines.delay(200); t.floatValue += 0.2f / 40f }
     }
     val oscuro = TemaActual.oscuro
     Canvas(modifier) { dibujarAurora(modo, t.floatValue, oscuro, acento) }

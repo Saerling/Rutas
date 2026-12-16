@@ -301,14 +301,14 @@ class BusesEnMovimiento {
         const val SALTO_M = 2000.0
         const val GIRO = 0.09
         /**
-         * Veinte cuadros por segundo: a diez se veían los saltitos y a treinta el mapa calentaba el teléfono (cada cuadro
-         * rehace la fuente de MapLibre). Con muchos buses en pantalla baja a [CUADRO_LLENO_MS] (15 por segundo).
+         * Doce cuadros por segundo (cada cuadro que cambia rehace la fuente de MapLibre, lo más caro del mapa). Con muchos
+         * buses a la vista baja a [CUADRO_LLENO_MS] (8 por segundo).
          */
-        const val CUADRO_MS = 50L
-        const val CUADRO_LLENO_MS = 66L
-        /** Con el mapa alejado (zoom < 13) un bus avanza menos de un píxel en 100 ms: diez cuadros por segundo bastan. */
-        const val CUADRO_LEJOS_MS = 100L
-        const val MUCHOS = 150
+        const val CUADRO_MS = 83L
+        const val CUADRO_LLENO_MS = 125L
+        /** Con el mapa alejado (zoom < 13) o en viaje: cinco cuadros por segundo. */
+        const val CUADRO_LEJOS_MS = 200L
+        const val MUCHOS = 40
         const val QUIETO_MS = 1_000L
 
         /** Los íconos de Paradero: un bus pequeño visto desde arriba, del color de su sistema. */

@@ -24,6 +24,8 @@ class ApiError(val codigo: String, mensaje: String) : Exception(mensaje)
  */
 object Visible {
     val en = kotlinx.coroutines.flow.MutableStateFlow(true)
+    /** Espera a que la app vuelva a verse: con la app en segundo plano no se consulta nada para la pantalla. */
+    suspend fun esperar() { if (!en.value) en.first { it } }
 }
 
 /** Marca una consulta hecha a propósito en segundo plano (servicio de avisos). */

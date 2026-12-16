@@ -98,6 +98,7 @@ private fun <T> rememberSondeo(clave: Any, intento: Int, cadaMs: Long, cargar: s
     LaunchedEffect(clave, intento) {
         error = false
         while (true) {
+            co.saerling.rutas.data.Visible.esperar()
             runCatching { cargar() }.onSuccess { dato = it; error = false }.onFailure { if (it is CancellationException) throw it; if (dato == null) error = true }
             delay(cadaMs)
         }
@@ -517,6 +518,7 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit, alVerOtras: (() -> Unit)? = n
     LaunchedEffect(it.id) {
         val tramosBus = it.legs.withIndex().filter { (_, l) -> l.mode == "transit" }
         while (true) {
+            co.saerling.rutas.data.Visible.esperar()
             val antes = porTramo
             // Solo los dos próximos tramos en bus (los que ya hiciste o vienen mucho después no cambian lo que haces),
             // en un radio corto y con los buses más cercanos: menos datos, menos JSON y menos buses animándose.

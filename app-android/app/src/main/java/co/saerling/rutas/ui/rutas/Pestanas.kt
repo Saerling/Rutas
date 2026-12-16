@@ -65,6 +65,7 @@ object CapasMapa {
  * datos ni batería en lo que no se ve).
  */
 private suspend fun esperarSinTapa() {
+    co.saerling.rutas.data.Visible.esperar()
     if (TapaMapa.activa) androidx.compose.runtime.snapshotFlow { TapaMapa.activa }.first { !it }
 }
 
@@ -1086,7 +1087,7 @@ private fun FilaQuitable(icono: ImageVector, titulo: String, detalle: String, on
 @Composable
 private fun ParaderoConBuses(g: ParaderoGuardado, modifier: Modifier, onClick: () -> Unit, alQuitar: () -> Unit) {
     var detalle by remember { mutableStateOf<StopDetail?>(null) }
-    LaunchedEffect(g.id) { while (true) { runCatching { Api.paradero(g.id) }.onSuccess { detalle = it }; delay(30_000) } }
+    LaunchedEffect(g.id) { while (true) { co.saerling.rutas.data.Visible.esperar(); runCatching { Api.paradero(g.id) }.onSuccess { detalle = it }; delay(30_000) } }
     Quitable(alQuitar = alQuitar, modifier = modifier.padding(horizontal = Margen).padding(bottom = 10.dp), slab = false) {
         Tarjeta(Modifier, onClick = onClick) {
             Row(verticalAlignment = Alignment.CenterVertically) {

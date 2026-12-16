@@ -383,8 +383,9 @@ fun Mapa(
             val quieto = co.saerling.rutas.ui.Mov.reducido
             val camara = mapa?.cameraPosition
             val zoomAhora = camara?.zoom ?: 14.0
-            // 20 cuadros por segundo, 15 con muchos buses y 10 con el mapa alejado (zoom < 13), donde un bus no avanza
-            // ni un píxel entre cuadros. A 30 por segundo el mapa calentaba el teléfono.
+            // 12 cuadros por segundo, 8 con muchos buses a la vista y 5 con el mapa alejado (zoom < 13) o en viaje. Un bus
+            // va a 5-10 m/s: a 12 por segundo avanza menos de un punto de pantalla por cuadro. Con los buses siempre en
+            // movimiento, 20 por segundo rehacían la fuente del mapa casi en cada cuadro y calentaban el teléfono.
             val intervalo = when {
                 quieto -> BusesEnMovimiento.QUIETO_MS
                 zoomAhora < 13.0 -> BusesEnMovimiento.CUADRO_LEJOS_MS
@@ -397,9 +398,16 @@ fun Mapa(
             // Un solo cuadro: el dibujo queda alineado con la pantalla.
             val t = androidx.compose.runtime.withFrameMillis { it }
             ultimoCuadro = System.nanoTime() / 1_000_000
-            val cuadro = movimiento.cuadro(quieto)
+            val todos = movimiento.cuadro(quieto)
+            // Solo los buses dentro de lo que se ve (con un margen): los de fuera de pantalla ni se mandan al mapa ni
+            // hacen que se rehaga la fuente al moverse.
+            val caja = runCatching { mapa?.projection?.visibleRegion?.latLngBounds }.getOrNull()
+            val cuadro = if (caja == null) todos else {
+                val mLat = (caja.latitudeNorth - caja.latitudeSouth) * 0.2; val mLon = (caja.longitudeEast - caja.longitudeWest) * 0.2
+                todos.filter { b -> b.en[1] in (caja.latitudeSouth - mLat)..(caja.latitudeNorth + mLat) && b.en[0] in (caja.longitudeWest - mLon)..(caja.longitudeEast + mLon) }
+            }
             vistos = cuadro.size
-            seguirIdActual.value?.let { id -> cuadro.firstOrNull { it.id == id } }?.let { b ->
+            seguirIdActual.value?.let { id -> todos.firstOrNull { it.id == id } }?.let { b ->
                 if (t - ultimaCam > 500) { ultimaCam = t; mapa?.easeCamera(CameraUpdateFactory.newLatLng(LatLng(b.en[1], b.en[0])), 480) }
             }
             if (cuadro.isEmpty() && vacio) { kotlinx.coroutines.delay(300); continue }
@@ -413,10 +421,10 @@ fun Mapa(
             }
             val vista = camara?.bearing ?: 0.0
             // setGeoJson rehace la fuente entera (teselado + colocación de iconos) en MapLibre: es lo más caro del mapa.
-            // Las posiciones se cuantizan al tamaño de un píxel (dp) con el zoom y la latitud de ahora: si ningún bus se
+            // Las posiciones se cuantizan a dos puntos de pantalla (dp) con el zoom y la latitud de ahora: si ningún bus se
             // movió de forma visible (ni giró un grado, ni cambió de dibujo de lado), no se manda nada.
             val latRef = camara?.target?.latitude ?: 4.65
-            val pxLon = 360.0 / (512.0 * Math.pow(2.0, zoomAhora)) / ctx.resources.displayMetrics.density // un píxel físico
+            val pxLon = 2 * 360.0 / (512.0 * Math.pow(2.0, zoomAhora)) // dos dp
             val pxLat = (pxLon * Math.cos(Math.toRadians(latRef))).coerceAtLeast(1e-9)
             var firma = 1125899906842597L + (if (inclinado) 7L else 0L) + Math.round(vista) * 31L
             for (b in cuadro) {
