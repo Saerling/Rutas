@@ -28,7 +28,9 @@ export async function respond<T>(load: () => Promise<T | null>, maxAge: number, 
     if (data === null) return notFound();
     // [privado]: datos de una persona (su posición): ni el teléfono ni la CDN los guardan.
     const headers: Record<string, string> = privado ? { ...SIN_CACHE } : { "Cache-Control": `public, max-age=${maxAge}, stale-while-revalidate=${maxAge * 4}` };
-    if (cdnMaxAge > 0) headers["Vercel-CDN-Cache-Control"] = `max-age=${cdnMaxAge}, stale-while-revalidate=${cdnMaxAge * 4}`;
+    // Datos en vivo (≤ 5 s): el dato viejo se sirve como mucho otros tantos segundos, no 4 veces (si no, la app, que
+    // consulta cada 15-20 s, recibía siempre la respuesta de la consulta anterior y los buses envejecían).
+    if (cdnMaxAge > 0) headers["Vercel-CDN-Cache-Control"] = `max-age=${cdnMaxAge}, stale-while-revalidate=${cdnMaxAge <= 5 ? cdnMaxAge : cdnMaxAge * 4}`;
     return Response.json(data, { headers });
   } catch (error) {
     const e = error instanceof CromaError ? error : new CromaError("internal", "Something went wrong.", 500);

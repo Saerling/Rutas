@@ -4,7 +4,7 @@ import type { Alert, Arrival, Bus, Feed, Health, IncomingBus, LiveBus, Nearby, T
 
 import type { AlertaRt, Vehiculo } from "./gtfsrt";
 import { conTomTom } from "./tomtom";
-import { contexto, ritmo, tiempos, type Contexto, type Modelo } from "./modelo";
+import { contexto, ritmo, ritmoHorario, tiempos, type Contexto, type Modelo } from "./modelo";
 import { alertas, caminoDesde, enVia, faltan, marchas, metros, tramoEntre, normalizar, pasadasHoy, posiciones, red, relojBogota, rumbo, trazo, ubicar, ubicarPunto, type EnVia, type Patron, type Posiciones, type Red, type Ubicado } from "./red";
 
 /**
@@ -417,7 +417,8 @@ function vivoBase(rd: Red, v: Vehiculo, mc: Mc): LiveBus | null {
     if (a && b) trail = tramoEntre(u.patron, a, b)?.map(([x, y]) => [round5(x), round5(y)] as [number, number]) ?? null;
   }
   // Ritmo que el modelo espera en el tramo en que va: la app lo usa para mover el bus mientras llega el próximo reporte.
-  const expectedKmh = mc && u ? ritmo(mc.m, mc.ctx, rd, u.patron, u.k) : null;
+  // Sin el modelo cargado todavía (instancia recién arrancada), el del horario: así el bus nunca queda sin ritmo.
+  const expectedKmh = u ? (mc ? ritmo(mc.m, mc.ctx, rd, u.patron, u.k) : null) ?? ritmoHorario(rd, u.patron, u.k) : null;
   return { ...aBus(rd, v, u), routeId: v.rutaId, code: r.code, system: r.system, kmh: fresca?.kmh ?? null, from: fresca?.desde ?? null, trail, expectedKmh, camino: null };
 }
 
@@ -480,7 +481,7 @@ function fichas(codigo: string): string[] {
 
 /** Tope de buses por respuesta de /api/vehicles, y cuántos de ellos (los más cercanos) llevan `camino`. */
 const MAX_BUSES = 200;
-const CON_CAMINO = 30;
+const CON_CAMINO = 80; // con camino el bus se mueve por la calle entre reportes; sin él solo se desliza
 
 const sinTrafico = (): Vehicles["traffic"] => ({ kmh: null, n: 0, level: null, slow: [] });
 

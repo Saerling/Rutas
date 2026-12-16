@@ -175,7 +175,20 @@ class BusesEnMovimiento {
             if (vieja != null && fixAt <= vieja.fixAt && vieja.propia != null) return vieja
             val propia = Linea(camino.map { doubleArrayOf(it[0], it[1]) })
             val rec = propia.proyectar(fix)?.first ?: 0.0
-            val medida = b.kmh?.takeIf { it > 1.0 }?.let { it / 3.6 }
+            // Velocidad medida: la del servidor o, si no la trae (instancia nueva del servidor), la que se mide aquí entre
+            // el reporte anterior y este sobre el mismo camino. Suavizada con la que traía para que no dé tirones.
+            val delServidor = b.kmh?.takeIf { it > 1.0 }?.let { it / 3.6 }
+            val propiaMedida = if (vieja != null && fixAt > vieja.fixAt) {
+                val dt = (fixAt - vieja.fixAt) / 1000.0
+                // Sobre el camino viejo (va ~1,5 km adelante del reporte anterior): el nuevo solo empieza ~200 m atrás
+                // y un bus rápido ya pasó de ahí. Sin camino viejo, sobre el nuevo.
+                val viejo = vieja.propia
+                val enViejo = viejo?.proyectar(fix)
+                val paso = if (viejo != null && enViejo != null && enViejo.second < 60 && vieja.recorrido != null) (enViejo.first - vieja.recorrido) / dt
+                    else propia.proyectar(vieja.fix)?.takeIf { it.second < 60 }?.let { (rec - it.first) / dt }
+                if (dt in 5.0..300.0) paso?.takeIf { it in 0.3..TOPE } else null
+            } else null
+            val medida = (delServidor ?: propiaMedida)?.let { m -> if (vieja != null && vieja.medida && vieja.velocidad > 0) 0.6 * m + 0.4 * vieja.velocidad else m }
             val vel = min(TOPE, medida ?: b.expectedKmh?.takeIf { it > 0.5 }?.let { it / 3.6 } ?: if (enCamino) CRUCERO else 0.0)
             val antes = dibujados[b.id]?.let { d -> propia.proyectar(d) }
             if (antes != null && antes.second < 80) avances[b.id] = antes.first else avances.remove(b.id)

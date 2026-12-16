@@ -125,6 +125,19 @@ export function tiempos(m: Modelo, ctx: Contexto, rd: Red, p: Patron, desdeHora 
   return t;
 }
 
+/**
+ * Ritmo (km/h) en el tramo k según el horario solo, sin el modelo: el respaldo cuando el modelo aún no carga en la
+ * instancia (sin él, los buses se quedaban quietos entre reportes). Misma corrección 0,45 y tope que [ritmo].
+ */
+export function ritmoHorario(rd: Red, p: Patron, k: number): number | null {
+  if (k + 1 >= p.s.length) return null;
+  const s = p.t[k + 1] - p.t[k];
+  if (s <= 0) return null;
+  const a = rd.paradas[p.s[k]], b = rd.paradas[p.s[k + 1]];
+  const kmh = (metros(a[2], a[3], b[2], b[3]) / s) * 3.6 * 0.45;
+  return Number.isFinite(kmh) && kmh > 0 ? Math.round(Math.min(35, kmh) * 10) / 10 : null;
+}
+
 /** Ritmo esperado (km/h) en el tramo k del recorrido: lo usa la app para mover el bus entre reportes. */
 export function ritmo(m: Modelo, ctx: Contexto, rd: Red, p: Patron, k: number): number | null {
   if (k + 1 >= p.s.length) return null;
