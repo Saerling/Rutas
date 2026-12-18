@@ -221,8 +221,14 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
         contenido = {
             item("saludo") {
                 Column(Modifier.padding(horizontal = Margen)) {
-                    Text(saludo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted)
-                    Spacer(Modifier.height(10.dp))
+                    Text(saludo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Acento)
+                    Spacer(Modifier.height(8.dp))
+                    // Como Plata: lo que más importa en grande, el próximo bus que sale cerca de ti.
+                    val proximo = salidas?.filter { p -> p.second.minutes != null }?.minByOrNull { p -> p.second.minutes!! }
+                    if (proximo != null) {
+                        ProximoBus(proximo.first, proximo.second, vivos?.buses.orEmpty(), feed?.live == true) { abrir(Capa.Paradero(proximo.first.id)) }
+                        Spacer(Modifier.height(12.dp))
+                    }
                     // «¿Para dónde vas?»: abre Ir con el destino ya en edición (como la barra de Google Maps o Moovit).
                     BuscadorDestino { Planeador.editarDestino = true; abrir(Capa.IrA) }
                     AccesosDestino(abrir)
@@ -320,6 +326,33 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
             }
         },
     )
+}
+
+/**
+ * El próximo bus que sale cerca, en grande (estilo de Plata): la frase en serif, los minutos con aire y, si su
+ * posición va en vivo, a qué distancia viene y a qué velocidad. Un toque abre su paradero.
+ */
+@Composable
+private fun ProximoBus(s: Stop, a: Arrival, buses: List<Bus>, feedVivo: Boolean, alTocar: () -> Unit) {
+    val codigo = codigoVisible(a.code, a.name)
+    // Mismo criterio que el paradero: en vivo solo si el feed lo está y la llegada no es de horario.
+    val vivo = feedVivo && a.basis != "scheduled"
+    val bus = if (!vivo) null else buses.filter { b -> b.code == a.code }.minByOrNull { b -> metrosEntre(b.lat to b.lon, s.lat to s.lon) }
+        ?.takeIf { b -> metrosEntre(b.lat to b.lon, s.lat to s.lon) < 8000 }
+    Row(Modifier.fillMaxWidth().clip(SuaveShape(18.dp)).pressable { Tacto.tic(); alTocar() }.padding(vertical = 2.dp), verticalAlignment = Alignment.Bottom) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(fraseSerif("Tu $codigo ", "llega en"), style = LectorType.Serif.copy(fontSize = 25.sp, lineHeight = 28.sp), color = LectorColors.Text, maxLines = 2)
+            Text(listOfNotNull(a.name.takeIf { it.isNotBlank() }?.let { "Hacia $it" }, s.name, s.distanceM?.let { m -> "${(m / 80).toInt().coerceAtLeast(1)} min a pie" }).joinToString(" · "),
+                style = LectorType.Label, color = LectorColors.Muted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            val extra = bus?.let { b ->
+                val m = metrosEntre(b.lat to b.lon, s.lat to s.lon)
+                listOfNotNull(if (m < 1000) "a ${(m / 10).toInt() * 10} m" else "a ${"%.1f".format(m / 1000).replace('.', ',')} km", b.kmh?.takeIf { k -> k >= 1 }?.let { k -> "${k.toInt()} km/h" }).joinToString(" · ")
+            }
+            EstadoPunto(listOfNotNull(if (vivo) "en vivo" else "según horario", extra).joinToString(" · "), if (vivo) LectorColors.Bien else LectorColors.Muted, Modifier.padding(top = 3.dp))
+        }
+        val min = a.minutes ?: 0
+        DatoGrande(if (min <= 0) "Ya" else "$min", if (min <= 0) "" else "min", tam = 50.sp)
+    }
 }
 
 /** La píldora grande de Cerca, «¿Para dónde vas?» (maqueta v10): al tocarla abre Ir con el destino en edición. */
@@ -900,7 +933,7 @@ fun minutosHasta(iso: String): Int {
 @Composable
 fun TarjetaViaje(it: Itinerary, rapida: Boolean, modifier: Modifier = Modifier, siguientes: List<Itinerary> = emptyList(), etiquetas: List<String> = emptyList(), onClick: () -> Unit) {
     val primero = it.legs.firstOrNull { l -> l.mode == "transit" }
-    Tarjeta(modifier.padding(horizontal = Margen, vertical = 5.dp).then(if (co.saerling.rutas.fx.fxOn("tilt")) Modifier.inclinar(4f) else Modifier), radio = 26.dp, color = if (rapida) LectorColors.CardHigh else LectorColors.Card, onClick = onClick) {
+    Tarjeta(modifier.padding(horizontal = Margen, vertical = 5.dp).then(if (co.saerling.rutas.fx.fxOn("tilt")) Modifier.inclinar(4f) else Modifier).then(if (rapida) Modifier.border(1.dp, LectorColors.Text, SuaveShape(22.dp)) else Modifier), radio = 22.dp, onClick = onClick) {
         if (etiquetas.isNotEmpty()) {
             Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 etiquetas.forEach { e ->
@@ -910,9 +943,11 @@ fun TarjetaViaje(it: Itinerary, rapida: Boolean, modifier: Modifier = Modifier, 
             }
         }
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(duracion(it.minutes), style = LectorType.Hero, color = LectorColors.Text)
+            // La más rápida, en grande (Copilot); las demás, en mediano.
+            if (it.minutes < 60) DatoGrande("${it.minutes}", "min", tam = if (rapida) 44.sp else 28.sp)
+            else Text(duracion(it.minutes), style = if (rapida) LectorType.NumeroMedio else LectorType.NumeroMedio.copy(fontSize = 22.sp), color = LectorColors.Text)
             Spacer(Modifier.weight(1f))
-            Text("${hora(it.start)} – ${hora(it.end)}", style = LectorType.Label, color = LectorColors.Muted)
+            Text("${hora(it.start)} – ${hora(it.end)}", style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.padding(bottom = 6.dp))
         }
         Spacer(Modifier.height(10.dp))
         BarraViaje(it)

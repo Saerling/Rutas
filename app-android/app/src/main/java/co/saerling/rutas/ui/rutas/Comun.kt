@@ -116,7 +116,7 @@ fun Tarjeta(
 /** Título de sección como en Paradero: Geist Mono en mayúsculas espaciadas, gris. */
 @Composable
 fun Seccion(texto: String, modifier: Modifier = Modifier) {
-    Text(texto.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted,
+    Text(texto.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Acento,
         modifier = modifier.padding(horizontal = Margen).padding(top = 22.dp, bottom = 10.dp))
 }
 
@@ -322,4 +322,70 @@ fun rellenoActivo(): Pair<Color, Color> {
     val p = androidx.compose.material3.MaterialTheme.colorScheme.primary
     return if (TemaActual.oscuro && p.luminance() > 0.55f) Color(0xFF3A3A3F) to Color.White
     else p to androidx.compose.material3.MaterialTheme.colorScheme.onPrimary
+}
+
+// ───────────────────────────── Estilo de Plata: frase en serif, dato grande y medidor ─────────────────────────────
+
+/** Frase en Instrument Serif con una parte en cursiva, como los títulos de Plata («Tu B13 *llega en*»). */
+fun fraseSerif(normal: String, cursiva: String = "", despues: String = ""): androidx.compose.ui.text.AnnotatedString =
+    androidx.compose.ui.text.buildAnnotatedString {
+        append(normal)
+        if (cursiva.isNotEmpty()) {
+            pushStyle(androidx.compose.ui.text.SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic))
+            append(cursiva)
+            pop()
+        }
+        append(despues)
+    }
+
+/** El dato principal grande (Copilot) con su unidad pequeña al lado: «3 min», «7:42 p. m.». */
+@Composable
+fun DatoGrande(valor: String, unidad: String = "", modifier: Modifier = Modifier, tam: androidx.compose.ui.unit.TextUnit = 54.sp) {
+    Row(modifier, verticalAlignment = Alignment.Bottom) {
+        Text(valor, style = LectorType.Numero.copy(fontSize = tam, lineHeight = tam * 1.04f), color = LectorColors.Text, maxLines = 1)
+        if (unidad.isNotEmpty()) Text(unidad, style = LectorType.Section.copy(fontWeight = FontWeight.Medium, fontSize = (tam.value * 0.36f).sp), color = LectorColors.Text,
+            maxLines = 1, modifier = Modifier.padding(start = 4.dp, bottom = (tam.value * 0.12f).dp))
+    }
+}
+
+/** Punto de color y texto corto: «a tiempo · en vivo», «2 min tarde», «según horario». */
+@Composable
+fun EstadoPunto(texto: String, color: Color, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(5.dp))
+        Text(texto, style = LectorType.Label, color = LectorColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Medidor de rayitas (Basil): medio círculo de marcas, pintadas hasta [lleno] en [color] y el resto en gris, con la
+ * aguja en [aguja] (0 a 1). Se dibuja en un solo Canvas: no se recompone más que su dueño.
+ */
+@Composable
+fun Medidor(aguja: Float, lleno: Float, color: Color, modifier: Modifier = Modifier.size(132.dp, 78.dp), descripcion: String = "") {
+    val pista = LectorColors.PistaMedidor
+    val tinta = LectorColors.Text
+    androidx.compose.foundation.Canvas(modifier.semantics { if (descripcion.isNotEmpty()) contentDescription = descripcion }) {
+        val n = 41
+        val cx = size.width / 2f
+        val cy = size.height - 4.dp.toPx()
+        val r1 = minOf(size.width / 2f, size.height) - 6.dp.toPx()
+        val corto = 11.dp.toPx()
+        val largo = 15.dp.toPx()
+        for (i in 0 until n) {
+            val f = i / (n - 1f)
+            val a = Math.PI * (1 - f)
+            val grande = i % 5 == 0
+            val r2 = r1 - if (grande) largo else corto
+            val c = kotlin.math.cos(a).toFloat(); val s = kotlin.math.sin(a).toFloat()
+            drawLine(if (f <= lleno) color else pista, androidx.compose.ui.geometry.Offset(cx + r1 * c, cy - r1 * s), androidx.compose.ui.geometry.Offset(cx + r2 * c, cy - r2 * s),
+                strokeWidth = (if (grande) 2.2f else 1.5f).dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        val a = Math.PI * (1 - aguja.coerceIn(0f, 1f))
+        val ra = r1 - largo - 6.dp.toPx()
+        drawLine(tinta, androidx.compose.ui.geometry.Offset(cx, cy), androidx.compose.ui.geometry.Offset(cx + ra * kotlin.math.cos(a).toFloat(), cy - ra * kotlin.math.sin(a).toFloat()),
+            strokeWidth = 2.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawCircle(tinta, 4.5.dp.toPx(), androidx.compose.ui.geometry.Offset(cx, cy))
+    }
 }

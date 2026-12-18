@@ -89,7 +89,7 @@ fun CabeceraSeleccion(cantidad: Int, onCerrar: () -> Unit, onTodo: () -> Unit, o
     ) {
         BotonRedondoTema(Icons.Rounded.Close, "Terminar selección", onCerrar)
         Spacer(Modifier.width(12.dp))
-        Odometro("$cantidad", LectorType.Display.copy(fontSize = 26.sp))
+        Odometro("$cantidad", LectorType.NumeroMedio.copy(fontSize = 26.sp))
         LText(if (cantidad == 1) " seleccionado" else " seleccionados", LectorType.Section, Modifier.weight(1f), maxLines = 1)
         ChipSel("Todo", false, onClick = onTodo)
         Spacer(Modifier.width(8.dp))

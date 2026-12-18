@@ -328,7 +328,7 @@ fun StatCard(value: String, label: String, modifier: Modifier = Modifier) {
     val acento = MaterialTheme.colorScheme.primary
     Column(modifier.clip(SuaveShape(24.dp)).background(LectorColors.Card).then(when (estilo % 5) { 1 -> Modifier.bordeBrillante(24.dp); 2 -> Modifier.foco(LectorColors.Text); 3 -> Modifier.hazBorde(24.dp, acento); 4 -> Modifier.noise(.06f); else -> Modifier }).padding(20.dp)) {
         if (estilo >= 0 && estilo % 3 == 1) Box(Modifier.padding(bottom = 6.dp).size(26.dp, 4.dp).clip(CircleShape).background(acento))
-        val tam = LectorType.Display.copy(fontSize = if (value.length > 6) 22.sp else 36.sp)
+        val tam = LectorType.Numero.copy(fontSize = if (value.length > 6) 22.sp else 36.sp, lineHeight = if (value.length > 6) 24.sp else 38.sp)
         val num = value.toLongOrNull()
         when {
             fxOn("nf_stats") && num != null -> NumeroFlow(num, tam.copy(fontWeight = tam.fontWeight ?: androidx.compose.ui.text.font.FontWeight.Bold), color = if (estilo >= 0 && estilo % 3 == 2) acento else LectorColors.Text)

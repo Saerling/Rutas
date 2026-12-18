@@ -78,7 +78,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
                         Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 26.dp, color = LectorColors.CardHigh) {
                             val nivel = d.kmh?.let { nivelTrafico(it) }
                             Row(verticalAlignment = Alignment.Bottom) {
-                                Text("${d.kmh ?: "—"}", style = LectorType.Display, color = colorTrafico(nivel))
+                                Text("${d.kmh ?: "—"}", style = LectorType.Numero.copy(fontSize = 36.sp, lineHeight = 38.sp), color = colorTrafico(nivel))
                                 Text(" km/h", style = LectorType.Section, color = LectorColors.Muted, modifier = Modifier.padding(bottom = 6.dp))
                                 Spacer(Modifier.weight(1f))
                                 PuntoVivo(); Spacer(Modifier.width(6.dp))

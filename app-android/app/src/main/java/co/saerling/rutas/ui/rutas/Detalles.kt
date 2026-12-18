@@ -1,5 +1,6 @@
 package co.saerling.rutas.ui.rutas
 
+import kotlin.math.roundToInt
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -147,8 +148,8 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                 else -> {
                     item("titulo") {
                         Column(Modifier.padding(horizontal = Margen)) {
-                            Text((if (det.stop.kind == "station") "Estación TransMilenio" else "Paradero SITP").uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted)
-                            Text(det.stop.name, style = LectorType.Hero, color = LectorColors.Text, modifier = Modifier.padding(top = 4.dp))
+                            Text((if (det.stop.kind == "station") "Estación TransMilenio" else "Paradero SITP").uppercase(), style = LectorType.Eyebrow, color = LectorColors.Acento)
+                            Text(det.stop.name, style = LectorType.Display.copy(fontSize = 34.sp, lineHeight = 37.sp), color = LectorColors.Text, modifier = Modifier.padding(top = 4.dp))
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                                 val n = det.stop.routes.size
                                 if (n > 0) Text("$n ${if (n == 1) "ruta para" else "rutas paran"} aquí", style = LectorType.Body, color = LectorColors.Muted)
@@ -173,19 +174,35 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                     val primero = lista.firstOrNull()
                     if (primero == null) item("nada") { Vacio("Sin buses próximos", "Puede que ya no pasen rutas a esta hora.") }
                     else item("proximo") {
-                        Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 28.dp, color = LectorColors.CardHigh, onClick = { primero.routeId?.let { abrir(Capa.Ruta(it)) } }) {
-                            Text("PRÓXIMO", style = LectorType.Eyebrow, color = LectorColors.Muted)
-                            Spacer(Modifier.height(10.dp))
+                        Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 22.dp, onClick = { primero.routeId?.let { abrir(Capa.Ruta(it)) } }) {
+                            val viene = vienen.firstOrNull { b -> b.code == primero.code && !b.nextStop.isNullOrBlank() && b.nextStop != det.stop.name }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Insignia(codigoVisible(primero.code, primero.name), primero.system, grande = true)
-                                Spacer(Modifier.width(12.dp))
-                                Text(primero.name, style = LectorType.Section, color = LectorColors.Text, modifier = Modifier.weight(1f), maxLines = 2)
-                                TarjetaLlegada(primero.minutes, det.feed.live && primero.basis != "scheduled", colorSistema(primero.system), grande = true)
+                                Text("TU PRÓXIMO BUS", style = LectorType.Eyebrow, color = LectorColors.Acento, modifier = Modifier.weight(1f))
                                 Campana(primero, det.stop.id, det.stop.name)
                             }
-                            Text(puntualidad(primero), style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.padding(top = 8.dp))
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Insignia(codigoVisible(primero.code, primero.name), primero.system, grande = true)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(primero.name, style = LectorType.Section, color = LectorColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    EstadoPunto(puntualidad(primero), colorPuntualidad(primero))
+                                    // A qué distancia viene y a qué velocidad, si su posición está en vivo.
+                                    if (viene != null) {
+                                        val m = metrosEntre(viene.lat to viene.lon, det.stop.lat to det.stop.lon)
+                                        val partes = listOfNotNull(if (m < 1000) "a ${(m / 10).roundToInt() * 10} m" else "a ${"%.1f".format(m / 1000).replace('.', ',')} km",
+                                            viene.kmh?.takeIf { k -> k >= 1 }?.let { k -> "va a ${k.roundToInt()} km/h" })
+                                        Text(partes.joinToString(" · "), style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.padding(top = 2.dp))
+                                    }
+                                }
+                                val min = primero.minutes
+                                if (min != null) DatoGrande(if (min <= 0) "Ya" else "$min", if (min <= 0) "" else "min", tam = 50.sp)
+                                else Text("—", style = LectorType.NumeroMedio, color = LectorColors.Muted)
+                            }
+                            Spacer(Modifier.height(4.dp))
                             // Por dónde viene ese bus: su próxima parada, la línea y tu paradero, como en la maqueta.
-                            val viene = vienen.firstOrNull { b -> b.code == primero.code && !b.nextStop.isNullOrBlank() && b.nextStop != det.stop.name }
                             if (viene != null) LineaViene(viene, primero, det.stop.name) { tocado = viene.id; Tacto.tic() }
                         }
                     }
@@ -212,7 +229,10 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                                 ) {
                                     Box(Modifier.widthIn(min = 56.dp)) { Insignia(codigoVisible(a.code, a.name), a.system) }
                                     Spacer(Modifier.width(8.dp))
-                                    Text(a.name, style = LectorType.Body, color = LectorColors.Text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(a.name, style = LectorType.Body, color = LectorColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        EstadoPunto(puntualidad(a), colorPuntualidad(a), Modifier.padding(top = 2.dp))
+                                    }
                                     TarjetaLlegada(a.minutes, det.feed.live && a.basis != "scheduled", colorSistema(a.system))
                                     Campana(a, det.stop.id, det.stop.name)
                                 }
@@ -228,6 +248,14 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
             }
         },
     )
+}
+
+/** Verde a tiempo o en vivo, ámbar tarde, gris según horario. */
+@Composable
+private fun colorPuntualidad(a: Arrival): Color = when {
+    a.basis == "scheduled" -> LectorColors.Muted
+    (a.delaySeconds ?: 0) > 90 -> LectorColors.Tarde
+    else -> LectorColors.Bien
 }
 
 private fun puntualidad(a: Arrival): String = when {
@@ -337,7 +365,7 @@ fun RutaScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                                 Insignia(codigoVisible(det.route.code), det.route.system, grande = true)
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(variante?.toward ?: det.route.name, style = LectorType.Hero, color = LectorColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(variante?.toward?.let { t -> fraseSerif("a ", t) } ?: fraseSerif(det.route.name), style = LectorType.Serif.copy(fontSize = 30.sp, lineHeight = 32.sp), color = LectorColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(listOfNotNull(nombreSistema(det.route.system), det.route.name.takeIf { n -> variante != null && n.isNotBlank() && n != variante.toward }).joinToString(" · "),
                                         style = LectorType.Label, color = LectorColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -354,9 +382,9 @@ fun RutaScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                                 det.variants.forEachIndexed { i, v ->
                                     val sel = sentido == i
                                     Text("Hacia ${v.toward}", style = LectorType.Label.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium),
-                                        color = if (sel) LectorColors.Text else LectorColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        color = if (sel) LectorColors.Bg else LectorColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        modifier = Modifier.weight(1f).clip(SuaveShape(9.dp)).background(if (sel) LectorColors.CardHigh else Color.Transparent)
+                                        modifier = Modifier.weight(1f).clip(SuaveShape(9.dp)).background(if (sel) LectorColors.Text else Color.Transparent)
                                             .semantics { selected = sel; role = androidx.compose.ui.semantics.Role.Tab }
                                             .pressable { if (!sel) { sentido = i; tocado = null; Tacto.tic() } }.padding(vertical = 8.dp))
                                 }
@@ -840,14 +868,11 @@ private fun ResumenViaje(it: Itinerary, vivo: Boolean) {
     var visto by remember(it.id) { mutableStateOf(false) }
     LaunchedEffect(it.id) { visto = true }
     val crece by animateFloatAsState(if (visto || Mov.reducido) 1f else 0f, tween(700, easing = EnfasisEasing), label = "cinta")
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(duracion(it.minutes), style = LectorType.Display.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text)
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End) {
-            Text("Sales ${hora(it.start)}", style = LectorType.Label, color = LectorColors.Muted)
-            Text("Llegas ${hora(it.end)}", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text)
-        }
-    }
+    // Como Plata: la frase en serif y el dato grande (la hora de llegada); debajo cuánto tarda y cuándo sales.
+    Text(fraseSerif("Llegas ", "a las"), style = LectorType.Serif, color = LectorColors.Text)
+    val (hh, ampm) = hora(it.end).let { h -> h.substringBefore(' ') to h.substringAfter(' ', "") }
+    DatoGrande(hh, ampm)
+    Text("${duracion(it.minutes)} en total · sales ${hora(it.start)}", style = LectorType.Body, color = LectorColors.Muted)
     Spacer(Modifier.height(12.dp))
     val total = it.legs.sumOf { l -> l.minutes.coerceAtLeast(1) }.coerceAtLeast(1)
     Row(Modifier.fillMaxWidth().height(30.dp).graphicsLayer { scaleX = crece; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) },
@@ -1117,10 +1142,10 @@ private fun minutosRestantes(iso: String?): Int? = runCatching {
 /** Un dato del tablero: etiqueta en Geist Mono arriba y la cifra grande, con su unidad pequeña. */
 @Composable
 private fun Baldosa(etiqueta: String, valor: String, unidad: String, modifier: Modifier) {
-    Column(modifier.clip(SuaveShape(12.dp)).border(1.dp, LectorColors.Linea, SuaveShape(12.dp)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+    Column(modifier.clip(SuaveShape(14.dp)).background(LectorColors.Card).border(1.dp, LectorColors.Linea, SuaveShape(14.dp)).padding(horizontal = 11.dp, vertical = 9.dp)) {
         Text(etiqueta.uppercase(), style = LectorType.Eyebrow.copy(fontSize = 10.sp), color = LectorColors.Muted, maxLines = 1)
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(valor, style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1)
+            Text(valor, style = LectorType.NumeroMedio.copy(fontSize = 24.sp, lineHeight = 27.sp), color = LectorColors.Text, maxLines = 1)
             if (unidad.isNotEmpty()) Text(unidad, style = LectorType.Label, color = LectorColors.Muted, maxLines = 1, modifier = Modifier.padding(start = 2.dp, bottom = 1.dp))
         }
     }
@@ -1138,7 +1163,6 @@ private fun TableroBus(it: Itinerary, guia: Guia) {
     val total = ps.lastIndex.coerceAtLeast(1)
     val ultima = (guia as? Guia.EnBus)?.ultima ?: 0
     val faltan = (guia as? Guia.EnBus)?.faltan ?: total
-    val color = colorSistema(l.system)
     // Se recalcula cada medio minuto, así «faltan» baja solo aunque no cambie la parada.
     var reloj by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); reloj = System.currentTimeMillis() } }
@@ -1153,17 +1177,28 @@ private fun TableroBus(it: Itinerary, guia: Guia) {
     }
     val bajada = horas.lastOrNull()
     val minutos = bajada?.let { ms -> ((ms - System.currentTimeMillis()) / 60_000).toInt().coerceAtLeast(0) } ?: minutosRestantes(l.end)
-    val llegada = remember(reloj, guia, etas, it.id) { GuiaViaje.llegadaEstimada(it, reloj)?.let(::horaMs) ?: hora(it.end) }
+    val llegadaMs = remember(reloj, guia, etas, it.id) { GuiaViaje.llegadaEstimada(it, reloj) }
+    val llegada = llegadaMs?.let(::horaMs) ?: hora(it.end)
+    // Cómo vas frente al plan: la llegada que se espera ahora contra la del viaje que elegiste.
+    val desfase = remember(llegadaMs, it.id) {
+        val plan = runCatching { java.time.OffsetDateTime.parse(it.end).toInstant().toEpochMilli() }.getOrNull()
+        // Solo con el bus en marcha y datos en vivo: si no, llegadaEstimada devuelve el plan y diría «A tiempo» sin saberlo.
+        if (guia !is Guia.EnBus || !l.live) null
+        else if (llegadaMs != null && plan != null) ((llegadaMs - plan) / 60_000.0).roundToInt() else null
+    }
     Column { // una sola raíz: en la lista, varias raíces en un mismo item se encimarían
     Column(Modifier.padding(horizontal = Margen)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Insignia(codigoVisible(l.code, l.headsign), l.system, grande = true)
-            Spacer(Modifier.width(10.dp))
-            Text(destinoVisible(l) ?: l.to.name, style = LectorType.Hero, color = LectorColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Insignia(codigoVisible(l.code, l.headsign), l.system)
+            Spacer(Modifier.width(8.dp))
+            Text("A ${destinoVisible(l) ?: l.to.name}".uppercase(), style = LectorType.Eyebrow, color = LectorColors.Acento, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (l.live) Row(verticalAlignment = Alignment.CenterVertically) {
                 PuntoVivo(7.dp); Spacer(Modifier.width(5.dp)); Text("En vivo", style = LectorType.Label.copy(fontWeight = FontWeight.Medium), color = LectorColors.Text)
             }
         }
+        Text(fraseSerif("${if (guia is Guia.EnBus) "Bájate" else "Te bajas"} en ", l.to.name), style = LectorType.Serif.copy(fontSize = 30.sp, lineHeight = 33.sp), color = LectorColors.Text,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        Text("En $faltan ${if (faltan == 1) "parada" else "paradas"}", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 2.dp))
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Baldosa("Te bajas", bajada?.let(::horaMs) ?: hora(l.end), "", Modifier.weight(1f))
@@ -1171,14 +1206,25 @@ private fun TableroBus(it: Itinerary, guia: Guia) {
             Baldosa("Paradas", "$faltan", "", Modifier.weight(1f))
         }
         val fraccion by animateFloatAsState(ultima.toFloat() / total, spring(dampingRatio = 0.8f, stiffness = 120f), label = "avanceBus")
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(SuaveShape(2.dp)).background(LectorColors.Linea)) {
-            Box(Modifier.fillMaxWidth(fraccion.coerceIn(0.03f, 1f)).fillMaxHeight().clip(SuaveShape(2.dp)).background(color))
+        // Medidor de Basil: la aguja es lo que llevas del tramo; el color dice si vas a tiempo.
+        val tarde = (desfase ?: 0) > 1
+        val (estado, detalle) = when {
+            desfase == null -> "En camino" to "Llevas $ultima de $total paradas."
+            desfase > 1 -> "Con retraso" to "$desfase min después de lo planeado. Llevas $ultima de $total paradas."
+            desfase < -1 -> "Adelantado" to "${-desfase} min antes de lo planeado. Llevas $ultima de $total paradas."
+            else -> "A tiempo" to "Llevas $ultima de $total paradas."
         }
-        Row(Modifier.padding(top = 6.dp)) {
-            Text("${if (guia is Guia.EnBus) "Subiste en" else "Tomas el bus en"} ${l.from.name}", style = LectorType.Label, color = LectorColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            Text("Te bajas en ${l.to.name}", style = LectorType.Label, color = LectorColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Row(
+            Modifier.padding(top = 10.dp).fillMaxWidth().clip(SuaveShape(18.dp)).background(LectorColors.Card).border(1.dp, LectorColors.Linea, SuaveShape(18.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Medidor(fraccion, fraccion, if (tarde) LectorColors.Tarde else LectorColors.Bien, Modifier.size(120.dp, 72.dp), descripcion = "$estado. $detalle")
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("CÓMO VAS", style = LectorType.Eyebrow, color = LectorColors.Acento)
+                Text(fraseSerif("", estado), style = LectorType.Serif.copy(fontSize = 24.sp, lineHeight = 26.sp), color = LectorColors.Text)
+                Text(detalle, style = LectorType.Label, color = LectorColors.Muted)
+            }
         }
     }
     Seccion("Parada a parada")

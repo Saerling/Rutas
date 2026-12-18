@@ -39,6 +39,12 @@ val Geist = FontFamily(
 /** Geist Mono: códigos de ruta y etiquetas en mayúsculas espaciadas, como en Paradero. */
 val GeistMono = FontFamily(Font(R.font.geist_mono_medium, FontWeight.Medium))
 
+/** Instrument Serif: los títulos con cursiva del estilo de Plata (Monarch). */
+val InstrumentSerif = FontFamily(
+    Font(R.font.instrument_serif_regular, FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Normal),
+    Font(R.font.instrument_serif_italic, FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Italic),
+)
+
 // Una paleta es, en el fondo, un color de acento. El fondo sigue siendo negro puro.
 // La primera, «Musicfy», es monocroma (gris claro sobre negro), como musicfy: es la de por defecto.
 data class Paleta(val nombre: String, val color: Color)
@@ -169,17 +175,21 @@ private val EsquemaPuro = darkColorScheme(
     scrim = Color.Black,
 )
 
-// Oscuro "normal": la misma paleta de Mochy con grises en vez de negro puro.
+// Oscuro "normal": casi negro con texto cálido, como Plata.
 private val EsquemaOscuro = EsquemaPuro.copy(
-    background = Color(0xFF09090B),
-    surface = Color(0xFF09090B),
-    surfaceDim = Color(0xFF09090B),
-    surfaceContainerLowest = Color(0xFF09090B),
+    background = Color(0xFF0B0B0C),
+    onBackground = Color(0xFFF3F1EC),
+    surface = Color(0xFF0B0B0C),
+    onSurface = Color(0xFFF3F1EC),
+    surfaceDim = Color(0xFF0B0B0C),
+    surfaceContainerLowest = Color(0xFF0B0B0C),
     surfaceContainerLow = Color(0xFF131316),
-    surfaceContainer = Color(0xFF18181B),
+    surfaceContainer = Color(0xFF151518),
     surfaceContainerHigh = Color(0xFF1C1C20),
-    surfaceContainerHighest = Color(0xFF27272A),
-    surfaceVariant = Color(0xFF18181B),
+    surfaceContainerHighest = Color(0xFF24242A),
+    surfaceVariant = Color(0xFF151518),
+    onSurfaceVariant = Color(0xFF8F8D87),
+    outlineVariant = Color(0xFF24242A),
 )
 
 // Claro de Mochy (negro sobre blanco), con los grises de Shiori.
@@ -194,22 +204,22 @@ private val EsquemaClaro = lightColorScheme(
     onSecondaryContainer = Color.Black,
     tertiary = Color(0xFF333333),
     onTertiary = Color.White,
-    background = Color(0xFFFDFCFC),
-    onBackground = Color(0xFF09090B),
-    surface = Color(0xFFFDFCFC),
-    onSurface = Color(0xFF09090B),
-    surfaceVariant = Color(0xFFF5F3F1),
-    onSurfaceVariant = Color(0xFF59544F),
+    background = Color(0xFFF5F1E8),
+    onBackground = Color(0xFF17150F),
+    surface = Color(0xFFF5F1E8),
+    onSurface = Color(0xFF17150F),
+    surfaceVariant = Color(0xFFEFE9DC),
+    onSurfaceVariant = Color(0xFF6C675C),
     surfaceTint = Color.White,
     surfaceBright = Color.White,
-    surfaceDim = Color(0xFFEBE8E4),
+    surfaceDim = Color(0xFFE3DCCD),
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color.White,
-    surfaceContainer = Color(0xFFF5F3F1),
-    surfaceContainerHigh = Color(0xFFF5F3F1),
-    surfaceContainerHighest = Color(0xFFEBE8E4),
+    surfaceContainer = Color(0xFFFFFDF8),
+    surfaceContainerHigh = Color(0xFFEFE9DC),
+    surfaceContainerHighest = Color(0xFFE3DCCD),
     outline = Color(0xFFB9B4AE),
-    outlineVariant = Color(0xFFEBE8E4),
+    outlineVariant = Color(0xFFE3DCCD),
     error = Color(0xFFD32F2F),
 )
 
