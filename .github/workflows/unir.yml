@@ -1,0 +1,22 @@
+name: Unir historial
+
+# Une los archivos de cada día del historial en uno solo (ver scripts/ml/unir.py). Se lanza a mano desde
+# "Run workflow"; después, el mantenimiento lo hace cada turno de "Historial" para que no se vuelva a llenar.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: { group: unir, cancel-in-progress: false }
+
+jobs:
+  unir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python3 scripts/ml/unir.py

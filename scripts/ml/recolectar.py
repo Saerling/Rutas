@@ -43,14 +43,21 @@ def abrir(carpeta):
     return nombre, f, w
 
 
+pendientes = []  # archivos que aún no se han podido subir: se reintentan cada hora
+
+
 def cerrar(nombre, f, subir):
     f.close()
     if subir:
-        r = subprocess.run(["gh", "release", "upload", "historial", nombre, "--clobber"], capture_output=True, text=True)
-        print("subido" if r.returncode == 0 else f"no se pudo subir: {r.stderr.strip()}", nombre, file=sys.stderr)
+        pendientes.append(nombre)
+        for n in list(pendientes):
+            r = subprocess.run(["gh", "release", "upload", "historial", n, "--clobber"], capture_output=True, text=True)
+            print("subido" if r.returncode == 0 else f"no se pudo subir: {r.stderr.strip()}", n, file=sys.stderr)
+            if r.returncode == 0:
+                pendientes.remove(n)
         hora_bogota = (time.gmtime().tm_hour - 5) % 24
         repo = os.environ.get("GITHUB_REPOSITORY")
-        if r.returncode == 0 and repo and 5 <= hora_bogota <= 23:
+        if len(pendientes) == 0 and repo and 5 <= hora_bogota <= 23:
             # Entrena con lo recién subido. Los cron de GitHub a veces no se disparan; así va cada hora seguro.
             subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/actions/workflows/modelo.yml/dispatches", "-f", "ref=main"], capture_output=True)
 
@@ -100,6 +107,13 @@ def main(carpeta, minutos, subir=False):
         time.sleep(max(1, CADA - (time.time() - inicio)))
     cerrar(nombre, f, subir)
     print(f"{filas} pasos", file=sys.stderr)
+    for _ in range(3 if pendientes else 0):  # último intento antes de que se apague la máquina
+        time.sleep(30)
+        for n in list(pendientes):
+            if subprocess.run(["gh", "release", "upload", "historial", n, "--clobber"], capture_output=True).returncode == 0:
+                pendientes.remove(n)
+    if pendientes:  # que el turno salga en rojo en vez de perder datos sin avisar
+        sys.exit(f"Quedaron sin subir: {', '.join(pendientes)}")
 
 
 if __name__ == "__main__":

@@ -32,13 +32,8 @@ jobs:
         run: |
           mkdir -p pasos
           gh release view historial >/dev/null 2>&1 || { echo "Todavía no hay historial."; exit 0; }
-          desde=$(date -u -d '45 days ago' +%Y%m%d)
-          for a in $(gh release view historial --json assets -q '.assets[].name'); do
-            d=$(echo "$a" | sed -E 's/pasos-([0-9]{8}).*/\1/')
-            if [ "$d" -ge "$desde" ]; then gh release download historial -p "$a" -D pasos; fi
-            # Lo de hace más de 75 días ya no se usa: se borra para no llenar la versión (máximo 1.000 archivos).
-            if [ "$d" -lt "$(date -u -d '75 days ago' +%Y%m%d)" ]; then gh release delete-asset historial "$a" -y; fi
-          done
+          # Baja por la dirección pública (no gasta cupo de la API) y borra lo de hace más de 75 días.
+          python3 scripts/ml/unir.py --bajar pasos
           gh release download red -p red.json.gz
       - name: Entrenar
         run: |

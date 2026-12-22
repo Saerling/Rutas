@@ -9,7 +9,7 @@ on:
     - cron: "0 9 * * *"   # 4:00 a. m. en Bogotá: respaldo, por si la cadena de turnos se corta
   workflow_dispatch:
     inputs:
-      minutos: { description: "Minutos de recolección", default: "350" }
+      minutos: { description: "Minutos de recolección", default: "340" }
 
 permissions:
   contents: write
@@ -20,6 +20,18 @@ permissions:
 concurrency: { group: historial, cancel-in-progress: false }
 
 jobs:
+  # Aparte de la recolección, para no quitarle tiempo: junta los días cerrados (máximo de 1.000 archivos).
+  unir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency: { group: unir, cancel-in-progress: false }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python3 scripts/ml/unir.py --mantenimiento
+
   recolectar:
     runs-on: ubuntu-latest
     timeout-minutes: 358
@@ -34,7 +46,11 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release view historial >/dev/null 2>&1 || gh release create historial --title "Historial de pasos (datos)" --notes "Pasos de cada bus por cada parada, del GPS abierto de TransMilenio. Con esto se entrena el modelo de tiempos; no es una versión de la app." --latest=false --prerelease
-          python3 scripts/ml/recolectar.py pasos "${{ inputs.minutos || '350' }}" --subir
+          python3 scripts/ml/recolectar.py pasos "${{ inputs.minutos || '340' }}" --subir
+      - name: Guardar lo que no se pudo subir
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: pasos-sin-subir, path: pasos, if-no-files-found: ignore }
       - name: Seguir juntando (encadena el siguiente turno)
         # Si alguien cancela el turno, la cadena se corta (la retoma el cron de las 4:00 a. m.).
         if: ${{ !cancelled() }}
@@ -44,7 +60,7 @@ jobs:
           # Si el turno falló, espera 5 min para no relanzar en bucle.
           [ "$ESTADO" = success ] || sleep 300
           for i in 1 2 3; do
-            gh api -X POST "repos/${{ github.repository }}/actions/workflows/historial.yml/dispatches" -f ref=main -f "inputs[minutos]=350" && exit 0
+            gh api -X POST "repos/${{ github.repository }}/actions/workflows/historial.yml/dispatches" -f ref=main -f "inputs[minutos]=340" && exit 0
             sleep 30
           done
           exit 1
