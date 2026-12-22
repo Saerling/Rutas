@@ -2,7 +2,8 @@ name: Historial (modelo de tiempos)
 
 # Junta los pasos de los buses por cada parada (GPS abierto de TransMilenio) para entrenar el modelo de tiempos.
 # Cuatro turnos de casi 6 h cubren el día; cada hora suben lo juntado a la versión "historial".
-# Sin cola: si dos turnos se cruzan, los pasos repetidos se descartan al entrenar.
+# Nunca hay más de un turno corriendo (concurrency): antes cada turno lanzado a mano abría otra cadena
+# y llegaron a ser 20 a la vez, que llenaban todo el cupo de GitHub Actions de la cuenta.
 on:
   schedule:
     - cron: "0 9 * * *"   # 4:00 a. m. en Bogotá: respaldo, por si la cadena de turnos se corta
@@ -15,6 +16,9 @@ permissions:
   actions: write
 
 
+# Uno corriendo y, como mucho, uno en espera (el nuevo reemplaza al que esperaba).
+concurrency: { group: historial, cancel-in-progress: false }
+
 jobs:
   recolectar:
     runs-on: ubuntu-latest
@@ -25,12 +29,22 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install gtfs-realtime-bindings==1.0.0
       - name: Recolectar (sube un archivo cada hora)
+        # Si se pasa de tiempo, falla este paso (no el trabajo entero) y la cadena sigue.
+        timeout-minutes: 354
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release view historial >/dev/null 2>&1 || gh release create historial --title "Historial de pasos (datos)" --notes "Pasos de cada bus por cada parada, del GPS abierto de TransMilenio. Con esto se entrena el modelo de tiempos; no es una versión de la app." --latest=false --prerelease
           python3 scripts/ml/recolectar.py pasos "${{ inputs.minutos || '350' }}" --subir
       - name: Seguir juntando (encadena el siguiente turno)
-        if: always()
-        env: { GH_TOKEN: "${{ github.token }}" }
+        # Si alguien cancela el turno, la cadena se corta (la retoma el cron de las 4:00 a. m.).
+        if: ${{ !cancelled() }}
+        env: { GH_TOKEN: "${{ github.token }}", ESTADO: "${{ job.status }}" }
         # Los cron de GitHub a veces no se disparan: al terminar, cada turno lanza el siguiente para no dejar huecos.
-        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/historial.yml/dispatches" -f ref=main -f "inputs[minutos]=350"
+        run: |
+          # Si el turno falló, espera 5 min para no relanzar en bucle.
+          [ "$ESTADO" = success ] || sleep 300
+          for i in 1 2 3; do
+            gh api -X POST "repos/${{ github.repository }}/actions/workflows/historial.yml/dispatches" -f ref=main -f "inputs[minutos]=350" && exit 0
+            sleep 30
+          done
+          exit 1
