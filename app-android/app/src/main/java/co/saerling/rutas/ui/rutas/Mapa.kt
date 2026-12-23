@@ -340,6 +340,9 @@ fun Mapa(
                 // Cuáles caben lo decide la app (conCodigo): dejado al mapa, cada movimiento de un bus reiniciaba el fundido de su
                 // etiqueta y los códigos nunca alcanzaban a verse.
                 iconAllowOverlap(true), iconIgnorePlacement(true), symbolSortKey(Expression.get("foco")),
+                // Tamaño y opacidad por bus, como los buses: con valores fijos, MapLibre pintaba las etiquetas en blanco o no las pintaba.
+                iconSize(Expression.switchCase(Expression.eq(Expression.get("foco"), 1), Expression.literal(1.12f), Expression.literal(1f))),
+                iconOpacity(Expression.switchCase(Expression.eq(Expression.get("viejo"), 1), Expression.literal(0.6f), Expression.literal(1f))),
             ).withFilter(Expression.eq(Expression.get("conCodigo"), 1)).apply { minZoom = 13f })
             s.addLayer(CircleLayer("incidentes-punto", "incidentes").withProperties(
                 circleRadius(6.5f), circleColor(Expression.get("color")), circleStrokeColor(0xFFFFFFFF.toInt()), circleStrokeWidth(2f),
