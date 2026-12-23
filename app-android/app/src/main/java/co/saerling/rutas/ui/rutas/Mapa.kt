@@ -165,9 +165,6 @@ fun Mapa(
                 }
                 m.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder().target(LatLng(centro.first, centro.second)).zoom(zoom).build()
                 // Escuchas una sola vez por mapa (no en cada cambio de estilo), con la acción más reciente.
-                // Con la cámara en movimiento vuelve el fundido: también frena el acomodo de etiquetas, que si no se rehace en cada cuadro.
-                m.addOnCameraMoveStartedListener { m.style?.transition = org.maplibre.android.style.layers.TransitionOptions(0L, 0L, true) }
-                m.addOnCameraIdleListener { m.style?.transition = org.maplibre.android.style.layers.TransitionOptions(0L, 0L, false) }
                 m.addOnCameraMoveStartedListener { razon -> if (razon == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movidoPorUsuario[0] = true }
                 // Solo arrastrar; acercar o alejar con dos dedos no suelta el bus.
                 m.addOnMoveListener(object : MapLibreMap.OnMoveListener {
@@ -239,8 +236,6 @@ fun Mapa(
         // Mientras carga el estilo nuevo nadie toca el viejo (MapLibre lanza error si se usa uno reemplazado).
         estilo = null
         m.setStyle(Style.Builder().fromUri(url)) { s ->
-            // Sin el fundido de 300 ms de las etiquetas: con buses moviéndose, ese fundido dejaba el mapa dibujando sin parar.
-            s.transition = org.maplibre.android.style.layers.TransitionOptions(0L, 0L, false)
             s.addSource(GeoJsonSource("tramos"))
             s.addSource(GeoJsonSource("puntos"))
             s.addSource(GeoJsonSource("buses"))
@@ -388,6 +383,15 @@ fun Mapa(
         movimiento.lineas(fuenteLineas.filter { it.size > 1 }.map { p -> Linea(p.filter { it.size >= 2 }.map { doubleArrayOf(it[0], it[1]) }) })
     }
     LaunchedEffect(buses, resaltado) { movimiento.reportar(buses, resaltado) }
+    // En su tarjeta el mapa es una vista previa: sin los códigos de los buses (se amontonan) ni el fundido de 300 ms de las
+    // etiquetas, que con buses moviéndose lo dejaba dibujando sin parar. Abierto, todo como siempre.
+    val chico = entorno?.chico?.value == true
+    val fundido = remember(estilo) { estilo?.transition }
+    LaunchedEffect(estilo, chico) {
+        val s = estilo ?: return@LaunchedEffect
+        s.transition = if (chico || fundido == null) org.maplibre.android.style.layers.TransitionOptions(0L, 0L, false) else fundido
+        s.getLayer("buses-codigo")?.setProperties(visibility(if (chico) "none" else "visible"))
+    }
     val seguirIdActual = rememberUpdatedState(seguirId)
     LaunchedEffect(estilo, resaltado) {
         val s = estilo ?: return@LaunchedEffect
@@ -613,26 +617,38 @@ object TapaMapa {
 }
 
 /**
- * Al cambiar de tamaño, Android estira el último dibujo del mapa hasta que llega el nuevo. Aquí ese dibujo se deja en su
- * escala y centrado, y se quita el ajuste en el mismo cuadro en que llega el del tamaño nuevo: el cambio no se nota.
+ * Al cambiar de tamaño, Android estira el último dibujo del mapa hasta que llega el nuevo. Mientras tanto se deja encima
+ * una foto de ese dibujo, en su escala y centrada, y se retira cuando el mapa ya se dibujó con el tamaño nuevo.
  */
-private fun sinEstiron(vista: android.view.ViewGroup) {
+private fun sinEstiron(vista: MapView) {
     val textura = (0 until vista.childCount).map { vista.getChildAt(it) }.filterIsInstance<android.view.TextureView>().firstOrNull() ?: return
     val suyo = textura.surfaceTextureListener ?: return
-    textura.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-        var ancho = 0; var alto = 0; var ajustado = false; var saltar = false
+    var foto: android.widget.ImageView? = null
+    var dibujos = 0
+    fun soltar() {
+        val f = foto ?: return
+        foto = null
+        f.animate().alpha(0f).setDuration(120).withEndAction { vista.removeView(f) }.start()
+    }
+    vista.addOnDidFinishRenderingFrameListener { _, _, _ -> if (foto != null && ++dibujos == 3) textura.postDelayed({ soltar() }, 60) }
+    textura.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener by suyo {
+        var ancho = 0; var alto = 0
         override fun onSurfaceTextureAvailable(s: android.graphics.SurfaceTexture, w: Int, h: Int) { ancho = w; alto = h; suyo.onSurfaceTextureAvailable(s, w, h) }
         override fun onSurfaceTextureSizeChanged(s: android.graphics.SurfaceTexture, w: Int, h: Int) {
-            // Si aún no llega el dibujo del cambio anterior, lo que se ve sigue siendo del tamaño de antes.
-            if (ancho > 0 && alto > 0 && w > 0 && h > 0) {
-                textura.setTransform(android.graphics.Matrix().apply { setScale(ancho.toFloat() / w, alto.toFloat() / h, w / 2f, h / 2f) }); ajustado = true
-                // Android avisa una vez por el cambio mismo, sin dibujo nuevo: ese aviso no cuenta. Y nunca queda puesto de más.
-                saltar = true; textura.postDelayed({ if (ajustado) soltar() }, 500)
+            // Con una foto puesta (abrir y cerrar rápido) sirve la misma: lo que hay debajo aún no está listo.
+            if (foto == null && ancho > 0 && alto > 0) runCatching { textura.getBitmap(ancho, alto) }.getOrNull()?.let { b ->
+                b.density = android.graphics.Bitmap.DENSITY_NONE
+                val f = android.widget.ImageView(vista.context).apply { scaleType = android.widget.ImageView.ScaleType.CENTER; setImageBitmap(b); setBackgroundColor(LectorColors.Bg.toArgb()) }
+                f.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
+                vista.addView(f, 1, android.widget.FrameLayout.LayoutParams(-1, -1))
+                f.layout(0, 0, w, h)
+                foto = f
+                // Nunca se queda puesta, aunque el mapa no vuelva a dibujar.
+                textura.postDelayed({ if (foto === f) soltar() }, 1500)
             }
+            dibujos = 0
+            ancho = w; alto = h
             suyo.onSurfaceTextureSizeChanged(s, w, h)
         }
-        override fun onSurfaceTextureDestroyed(s: android.graphics.SurfaceTexture): Boolean { soltar(); return suyo.onSurfaceTextureDestroyed(s) }
-        override fun onSurfaceTextureUpdated(s: android.graphics.SurfaceTexture) { if (saltar) saltar = false else if (ajustado) soltar(); suyo.onSurfaceTextureUpdated(s) }
-        private fun soltar() { ancho = textura.width; alto = textura.height; ajustado = false; saltar = false; textura.setTransform(null) }
     }
 }

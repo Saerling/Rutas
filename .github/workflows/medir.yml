@@ -5,7 +5,7 @@ name: Medir consumo
 on:
   workflow_dispatch:
     inputs:
-      antes: { description: "Versión de antes", default: "v0.2.76" }
+      antes: { description: "Versión de antes (no = medir solo la de después)", default: "v0.2.76" }
       despues: { description: "Versión de después", default: "main" }
 permissions: { contents: write }
 concurrency: { group: medir, cancel-in-progress: true }
@@ -16,6 +16,7 @@ jobs:
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
+        if: ${{ inputs.antes != 'no' }}
         with: { ref: "${{ inputs.antes }}", path: antes }
       - uses: actions/checkout@v4
         with: { ref: "${{ inputs.despues }}", path: despues }
@@ -28,6 +29,7 @@ jobs:
       - name: Compilar las dos
         run: |
           for v in antes despues; do
+            [ -d $v ] || continue
             # Hasta la 0.2.76 los procesadores iban en abiFilters; desde entonces, en -Pabis.
             sed -i -E 's/abiFilters \+= listOf\([^)]*\)/abiFilters += listOf("x86_64")/' $v/app-android/app/build.gradle.kts
             # Un número de versión alto: así la app no abre «Nueva versión disponible» encima de lo que se mide.
@@ -59,7 +61,7 @@ jobs:
       - name: Medir
         timeout-minutes: 25
         run: |
-          python3 guion/scripts/medir.py antes.apk salida/antes || true
+          [ ! -f antes.apk ] || python3 guion/scripts/medir.py antes.apk salida/antes || true
           python3 guion/scripts/medir.py despues.apk salida/despues || true
           cat salida/*/medidas.json
       - name: Guardar
