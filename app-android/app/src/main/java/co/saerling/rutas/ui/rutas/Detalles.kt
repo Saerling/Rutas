@@ -1489,11 +1489,11 @@ private fun Frescura(feed: Feed) {
     LaunchedEffect(Unit) { while (true) { delay(15_000); ahora = System.currentTimeMillis() } }
     val desde = runCatching { java.time.Instant.parse(feed.asOf).toEpochMilli() }.getOrNull()
     val min = desde?.let { ((ahora - it) / 60_000).coerceAtLeast(0) }
-    val edad = when { min == null -> null; min < 1 -> "hace un momento"; min < 60 -> "hace $min min"; else -> "desde las ${hora(feed.asOf)}" }
+    val edad = when { min == null -> null; min < 1 -> "hace un momento"; min < 60 -> "hace $min min"; else -> "a las ${hora(feed.asOf)}" }
     Row(Modifier.padding(horizontal = Margen, vertical = 10.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
         if (feed.live) { PuntoVivo(7.dp); Spacer(Modifier.width(6.dp)) }
         Text(
-            if (feed.live) "En vivo${edad?.let { " · actualizado $it" } ?: ""}" else "Según horario · TransMilenio no está publicando en vivo${edad?.let { " ($it)" } ?: ""}",
+            if (feed.live) "En vivo${edad?.let { " · actualizado $it" } ?: ""}" else "Según horario · TransMilenio no está publicando en vivo${edad?.let { " (último dato $it)" } ?: ""}",
             style = LectorType.Label, color = if (feed.live) LectorColors.Text else LectorColors.Muted,
         )
     }

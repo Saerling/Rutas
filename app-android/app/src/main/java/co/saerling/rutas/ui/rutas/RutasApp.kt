@@ -156,7 +156,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                     is Capa.Paradero -> ParaderoScreen(c.id, abrir, volver)
                     is Capa.Ruta -> RutaScreen(c.id, abrir, volver)
                     is Capa.Viaje -> ViajeScreen(c.it, volver) { verOtrasSalidas(c.it); pila.clear(); pestana = Pestana.Ir }
-                    Capa.Personalizacion -> PersonalizacionScreen(almacen, volver)
+                    Capa.Personalizacion -> PersonalizacionScreen(almacen, volver) { pila.add(Capa.BibliotecaFx) }
                     Capa.BibliotecaFx -> co.saerling.rutas.fx.BibliotecaFxPantalla(remember { catalogoRutas() }, volver)
                     Capa.Tarjeta -> TarjetaScreen(volver)
                     Capa.Novedades -> NovedadesScreen(abrir, volver)

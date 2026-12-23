@@ -226,7 +226,7 @@ fun TarjetaProximo(
         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             EstadoPunto(estado, colorEstado, Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Minutos(minutos, vivo, grande = true)
+            if (minutos != null) Minutos(minutos, vivo, grande = true)
         }
         pie?.invoke(this)
     }

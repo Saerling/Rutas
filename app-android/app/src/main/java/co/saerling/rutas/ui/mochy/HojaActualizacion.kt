@@ -57,7 +57,7 @@ import co.saerling.rutas.ui.mochy.sheet.MenuContent
 import co.saerling.rutas.ui.mochy.sheet.MenuRowSurface
 import co.saerling.rutas.ui.mochy.sheet.PopupSheet
 
-private val EstiloTitulo = TextStyle(fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-0.03).em)
+private val EstiloTitulo = co.saerling.rutas.ui.LectorType.Serif
 private val EstiloSub = TextStyle(fontFamily = InterFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 17.sp)
 private val EstiloCuerpo = TextStyle(fontFamily = InterFontFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp)
 private val EstiloEtiqueta = TextStyle(fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = (-0.01).em)

@@ -106,12 +106,12 @@ fun BotonExpresivo(
     val fuente = remember { MutableInteractionSource() }
     val pulsado by fuente.collectIsPressedAsState()
     val escala by animateFloatAsState(if (pulsado) 0.92f else 1f, spring(dampingRatio = 0.6f, stiffness = 700f), label = "boton")
-    val acento = MaterialTheme.colorScheme.primary
     val contenedor = if (TemaActual.oscuro) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.07f)
     val (fondo, tinta) = when (estilo) {
-        EstiloBoton.RELLENO -> acento to MaterialTheme.colorScheme.onPrimary
+        // El botón principal, en tinta invertida: se lee mejor que blanco sobre el naranja y el acento queda para señalar.
+        EstiloBoton.RELLENO -> LectorColors.Text to LectorColors.Bg
         EstiloBoton.TONAL -> contenedor to LectorColors.Text
-        EstiloBoton.CONTORNO, EstiloBoton.TEXTO -> Color.Transparent to (if (estilo == EstiloBoton.TEXTO) acento else LectorColors.Text)
+        EstiloBoton.CONTORNO, EstiloBoton.TEXTO -> Color.Transparent to (if (estilo == EstiloBoton.TEXTO) LectorColors.Acento else LectorColors.Text)
     }
     val forma = RoundedCornerShape(50)
     Row(
