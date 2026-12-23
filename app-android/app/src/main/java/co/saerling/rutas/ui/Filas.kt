@@ -243,12 +243,12 @@ fun Divisor() {
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ChipSel(texto: String, seleccionado: Boolean, icono: ImageVector? = null, sobreMapa: Boolean = false, onClick: () -> Unit) {
+fun ChipSel(texto: String, seleccionado: Boolean, icono: ImageVector? = null, sobreMapa: Boolean = false, accion: Boolean = false, onClick: () -> Unit) {
     val fondo by animateColorAsState(if (seleccionado) LectorColors.Text else if (sobreMapa) LectorColors.Glass else LectorColors.Card, tween(160), label = "chip")
     val tinta by animateColorAsState(if (seleccionado) LectorColors.Bg else LectorColors.Text, tween(160), label = "chipTinta")
     val forma = CircleShape
     Box(
-        Modifier.height(48.dp).semantics(mergeDescendants = true) { selected = seleccionado; role = Role.Checkbox }
+        Modifier.height(48.dp).semantics(mergeDescendants = true) { if (accion) role = Role.Button else { selected = seleccionado; role = Role.Checkbox } }
             .pressable { Tacto.tic(); onClick() },
         contentAlignment = androidx.compose.ui.Alignment.Center,
     ) {

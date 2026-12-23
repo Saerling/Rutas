@@ -7,7 +7,8 @@ on:
     paths: ["app-android/**", "credentials/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 permissions: { contents: write }
-concurrency: { group: apk, cancel-in-progress: true }
+# Una prueba nunca cancela una versión que se está publicando (ni al revés).
+concurrency: { group: "apk-${{ contains(github.event.head_commit.message, '[prueba]') }}", cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,7 +25,7 @@ jobs:
         run: |
           gradle :app:assembleRelease --no-daemon --stacktrace
           mv app/build/outputs/apk/release/app-arm64-v8a-release.apk ../Rutas-0.2.${{ github.run_number }}.apk
-          mv app/build/outputs/apk/release/app-armeabi-v7a-release.apk ../Rutas-0.2.${{ github.run_number }}-32bits.apk
+          mv app/build/outputs/apk/release/app-armeabi-v7a-release.apk ../Rutas-32bits-0.2.${{ github.run_number }}.apk
           ls -l ../Rutas-*.apk
       - uses: actions/upload-artifact@v4
         with: { name: Rutas-apk, path: "Rutas-*.apk", retention-days: 7 }
@@ -34,13 +35,14 @@ jobs:
           tag_name: "v0.2.${{ github.run_number }}"
           name: "Rutas 0.2.${{ github.run_number }}"
           body: ${{ github.event.head_commit.message }}
-          # Primero el de 64 bits: las versiones viejas de la app descargan el primer APK de la lista.
+          # GitHub lista los archivos por nombre y las versiones viejas de la app bajan el primer APK: el de 64 bits debe quedar
+          # antes («Rutas-0…» va antes que «Rutas-32bits…»).
           files: "Rutas-0.2.${{ github.run_number }}.apk"
       - uses: softprops/action-gh-release@v2
         if: ${{ !contains(github.event.head_commit.message, '[prueba]') }}
         with:
           tag_name: "v0.2.${{ github.run_number }}"
-          files: "Rutas-0.2.${{ github.run_number }}-32bits.apk"
+          files: "Rutas-32bits-0.2.${{ github.run_number }}.apk"
   capturas:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -1,10 +1,35 @@
 package co.saerling.rutas.data
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.serialization.Serializable
 
 // Lo que responde el servidor de Rutas (Vercel): los mismos tipos que src/transit/types.ts y src/transit/plan.ts.
 
-@Serializable data class Feed(val asOf: String = "", val live: Boolean = false)
+@Serializable data class Feed(
+    val asOf: String = "", val live: Boolean = false,
+    /** Cuándo llegó esta respuesta al teléfono (con su propio reloj): sin red el dato envejece y deja de ser «en vivo». */
+    @kotlinx.serialization.Transient val recibido: Long = System.currentTimeMillis(),
+) {
+    private val edad get() = (Reloj.ahora - recibido).coerceAtLeast(0)
+    /** Minutos desde que llegó. */
+    val minutos get() = (edad / 60_000).toInt()
+    /** Llevamos más de tres minutos sin una respuesta nueva (túnel, sin señal). */
+    val viejo get() = edad > 180_000
+    /** En vivo de verdad: el servidor lo dice y la respuesta es reciente. */
+    val enVivo get() = live && !viejo
+}
+
+/** La hora que miran las pantallas para saber qué tan viejo es un dato; RutasApp la adelanta cada 20 s mientras se ve. */
+object Reloj { var ahora by androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+
+/** Los minutos descontados desde que llegó la respuesta; los buses que ya habrían pasado salen de la lista. */
+fun Arrival.alDia(feed: Feed?): Arrival? {
+    val m = feed?.minutos ?: 0
+    val quedan = minutes
+    return if (m <= 0 || quedan == null) this else if (quedan < m) null else copy(minutes = quedan - m)
+}
+fun List<Arrival>.alDia(feed: Feed?): List<Arrival> = if ((feed?.minutos ?: 0) <= 0) this else mapNotNull { it.alDia(feed) }
 
 @Serializable data class RouteRef(
     val id: String, val feedCode: String = "", val code: String, val aliases: List<String> = emptyList(),

@@ -15,6 +15,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- «Avísame 5 min antes de salir» tiene que sonar a la hora: alarma exacta (y volver a ponerla si se reinicia). -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
 
     <application
@@ -39,6 +43,9 @@
         <service android:name=".data.GuiaServicio" android:exported="false" android:foregroundServiceType="location|dataSync" />
         <service android:name=".data.VigiaServicio" android:exported="false" android:foregroundServiceType="dataSync" />
         <receiver android:name=".data.Recordatorio" android:exported="false" />
+        <receiver android:name=".data.ReinicioAvisos" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+        </receiver>
         <receiver android:name=".data.ReceptorMovimiento" android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"

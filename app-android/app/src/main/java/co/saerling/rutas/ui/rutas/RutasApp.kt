@@ -1,5 +1,6 @@
 package co.saerling.rutas.ui.rutas
 
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.SideEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -98,6 +99,18 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
         else retroceso.animateTo(0f, tween(ContenedorCierreMs, easing = CierreEasing))
     }
     val estados = rememberSaveableStateHolder()
+    // Cada página recuerda su mapa abierto y dónde ibas mientras otra la tapa; al cerrarla se olvida.
+    val estadosCapas = rememberSaveableStateHolder()
+    val conEstado = remember { mutableSetOf<String>() }
+    LaunchedEffect(pila.toList()) {
+        val hoy = pila.map { it.clave }
+        (conEstado - hoy.toSet()).forEach { estadosCapas.removeState(it) }
+        conEstado.clear(); conEstado.addAll(hoy)
+    }
+    // La edad de los datos: con la app a la vista, cada 20 s y apenas vuelve a verse.
+    LaunchedEffect(Unit) { while (true) { co.saerling.rutas.data.Visible.esperar(); co.saerling.rutas.data.Reloj.ahora = System.currentTimeMillis(); kotlinx.coroutines.delay(20_000) } }
+    val densidad = androidx.compose.ui.platform.LocalDensity.current
+    val medirFlota = Modifier.onSizeChanged { SobreBarraFlota.alto = with(densidad) { it.height.toDp() } }
 
     Box(Modifier.fillMaxSize().background(LectorColors.Bg)) {
         Box(Modifier.fillMaxSize().raizCristal(CristalApp)) {
@@ -151,8 +164,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
             },
         ) { c ->
             Box(Modifier.fillMaxSize().gestoAtras(c != null && c == capa)) {
-                when (c) {
-                    null -> Unit
+                if (c != null) estadosCapas.SaveableStateProvider(remember(c) { c.clave }) { when (c) {
                     is Capa.Paradero -> ParaderoScreen(c.id, abrir, volver)
                     is Capa.Ruta -> RutaScreen(c.id, abrir, volver)
                     is Capa.Viaje -> ViajeScreen(c.it, volver) { verOtrasSalidas(c.it); pila.clear(); pestana = Pestana.Ir }
@@ -163,17 +175,20 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                     Capa.Vias -> ViasScreen(abrir, volver)
                     Capa.Modelo -> ModeloScreen(volver)
                     Capa.IrA -> Unit
-                }
+                } }
             }
         }
 
+        val pregunta = co.saerling.rutas.data.Abordaje.candidatos.isNotEmpty() &&
+            co.saerling.rutas.data.Abordaje.estado.let { it == co.saerling.rutas.data.Abordaje.Estado.PREGUNTA || it == co.saerling.rutas.data.Abordaje.Estado.SEGURO }
+        val flota = pregunta || co.saerling.rutas.data.GuiaViaje.viaje != null
+        LaunchedEffect(flota) { if (!flota) SobreBarraFlota.alto = 0.dp }
         // ¿En qué bus vas? (detección con el GPS y los buses en vivo), encima de la barra.
         AnimatedVisibility(
-            visible = !abierta && co.saerling.rutas.data.GuiaViaje.viaje == null && co.saerling.rutas.data.Abordaje.candidatos.isNotEmpty() &&
-                (co.saerling.rutas.data.Abordaje.estado == co.saerling.rutas.data.Abordaje.Estado.PREGUNTA || co.saerling.rutas.data.Abordaje.estado == co.saerling.rutas.data.Abordaje.Estado.SEGURO),
+            visible = !abierta && co.saerling.rutas.data.GuiaViaje.viaje == null && pregunta,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = SobreBarra),
             enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
-        ) { TarjetaAbordaje { busElegido = it } }
+        ) { Box(medirFlota) { TarjetaAbordaje { busElegido = it } } }
         busElegido?.let { b -> DondeTeBajas(b) { busElegido = null } }
         // Viaje en curso: siempre a un toque, encima de la barra (como la navegación de Google Maps o Moovit).
         val enViaje = co.saerling.rutas.data.GuiaViaje.viaje
@@ -181,7 +196,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
             visible = enViaje != null && !abierta,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = SobreBarra),
             enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
-        ) { enViaje?.let { v -> BarraViajeEnCurso(v) { pila.add(Capa.Viaje(v)) } } }
+        ) { enViaje?.let { v -> Box(medirFlota) { BarraViajeEnCurso(v) { pila.add(Capa.Viaje(v)) } } } }
         AnimatedVisibility(
             visible = !abierta,
             modifier = Modifier.align(Alignment.BottomCenter),

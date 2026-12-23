@@ -144,7 +144,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     val incidCerca = remember(incid, base) { base?.let { b -> incid?.incidents.orEmpty().filter { Ubicacion.metros(it.lat to it.lon, b) < 2500 } }.orEmpty() }
     var tocado by remember { mutableStateOf<String?>(null) }
     var siguiendo by remember { mutableStateOf(false) }
-    val busesMapa = if (CapasMapa.buses && vivos?.feed?.live == true) vivos!!.buses else emptyList()
+    val busesMapa = if (CapasMapa.buses && vivos?.feed?.enVivo == true) vivos!!.buses else emptyList()
     val bus = busesMapa.firstOrNull { it.id == tocado }
     LaunchedEffect(bus == null) { if (bus == null) siguiendo = false }
     // Próximas salidas de los paraderos más cercanos, juntas por ruta (como la app Transit).
@@ -155,23 +155,27 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     // Una sola consulta liviana trae las llegadas de los cinco paraderos más cercanos y las de tus guardados.
     var llegadas by remember { mutableStateOf<Map<String, List<Arrival>>>(emptyMap()) }
     val pedidos = cerca.orEmpty().take(5).map { it.id }
-    val idsGuardados = if (pedidos.isEmpty()) emptyList() else Guardados.paraderos.map { it.id }
+    val idsGuardados = Guardados.paraderos.map { it.id }
     LaunchedEffect(cerca == null) { if (cerca == null) salidas = null }
-    LaunchedEffect(pedidos, idsGuardados) {
-        val lista = cerca?.take(5) ?: return@LaunchedEffect
-        val ids = (pedidos + idsGuardados).distinct().take(20)
-        if (ids.isEmpty()) { salidas = emptyList(); return@LaunchedEffect }
+    LaunchedEffect(cerca == null, pedidos, idsGuardados) {
+        val lista = cerca?.take(5)
+        if (lista != null && lista.isEmpty()) salidas = emptyList()
+        val ids = (pedidos + idsGuardados).distinct()
+        if (ids.isEmpty()) return@LaunchedEffect
+        // Los guardados no dependen de saber dónde estás, pero si la ubicación está por llegar se piden juntos.
+        if (lista == null && Ubicacion.permiso) delay(4_000)
         while (true) {
             esperarSinTapa()
-            runCatching { Api.llegadas(ids) }.onFailure { if (it is CancellationException) throw it }.onSuccess { r ->
-                feedParaderos = r.feed
-                val porId = r.stops.associate { it.id to it.arrivals }
+            runCatching { ids.chunked(20).map { Api.llegadas(it) } }.onFailure { if (it is CancellationException) throw it }.onSuccess { r ->
+                feedParaderos = r.first().feed
+                // Un paradero que ya no existe no viene en la respuesta: queda sin buses, no «cargando».
+                val porId = ids.associateWith { emptyList<Arrival>() } + r.flatMap { it.stops }.associate { it.id to it.arrivals }
                 llegadas = porId
-                salidas = lista.flatMap { s -> porId[s.id].orEmpty().map { s to it } }.filter { (it.second.minutes ?: 999) <= 60 }.groupBy { it.second.code }.values
+                if (lista != null) salidas = lista.flatMap { s -> porId[s.id].orEmpty().map { s to it } }.filter { (it.second.minutes ?: 999) <= 60 }.groupBy { it.second.code }.values
                     .map { g -> g.minWith(compareBy({ it.second.minutes ?: 999 }, { it.first.distanceM ?: 9e9 })) }
                     .sortedWith(compareBy({ (it.first.distanceM ?: 0.0) / 80 + (it.second.minutes ?: 99) }))
             }
-            delay(if (salidas == null) 8_000 else 30_000)
+            delay(if (feedParaderos == null) 8_000 else 30_000)
         }
     }
     var feedSalud by remember { mutableStateOf<Feed?>(null) }
@@ -181,17 +185,22 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     val gpsApagado = Ubicacion.permiso && yo == null && !Ubicacion.gpsEncendido(ctx)
     val saludo = when (LocalTime.now().hour) { in 5..11 -> "Buenos días"; in 12..18 -> "Buenas tardes"; else -> "Buenas noches" }
     // Lo que más importa al abrir: el próximo bus que sale cerca de ti.
-    val proximo = salidas?.filter { p -> p.second.minutes != null }?.minByOrNull { p -> p.second.minutes!! }
+    // Con los minutos al día: sin red siguen bajando y los que ya habrían pasado se van.
+    val sal = salidas?.let { l -> if ((feedParaderos?.minutos ?: 0) <= 0) l else l.mapNotNull { (s, a) -> a.alDia(feedParaderos)?.let { s to it } } }
+    val proximo = sal?.filter { p -> p.second.minutes != null }?.minByOrNull { p -> p.second.minutes!! }
+    val feedSalidas = feedParaderos ?: feed
     val lejos = centroMapa.let { c -> c != null && Ubicacion.enBogota(c.first, c.second) && (base == null || Ubicacion.metros(c, base) > 350) }
 
     MapaConPagina(
         titulo = if (zona != null) "En esta zona" else "Cerca de ti",
         finLista = FinLista,
-        // Los botones del mapa abierto van encima de la barra de pestañas (y de la del viaje en curso, si hay).
-        margenAbajo = if (co.saerling.rutas.data.GuiaViaje.viaje != null) SobreBarra + 72.dp else SobreBarra - BordeFlotante,
+        // Los botones del mapa abierto van encima de la barra de pestañas y de la tarjeta que flote sobre ella.
+        margenAbajo = SobreBarra - BordeFlotante + SobreBarraFlota.alto,
         fijo = bus?.let { b -> { TarjetaBus(b, siguiendo, { siguiendo = !siguiendo; Tacto.alternar(siguiendo) }, verRuta = b.routeId?.let { r -> { abrir(Capa.Ruta(r)) } }) { tocado = null } } },
         mapa = { pedido ->
             // La posición exacta solo aquí: un fix nuevo recompone el mapa, no la pestaña.
+            // Volver a donde estás deja de mirar la otra zona: los buses y el tráfico son otra vez los de aquí.
+            LaunchedEffect(pedido) { if (pedido > 0) centroMapa = null }
             val exacto = Ubicacion.actual?.takeIf { Ubicacion.enBogota(it.first, it.second) }
             Mapa(
                 Modifier.fillMaxSize(), principal = true, centro = base ?: Ubicacion.BOGOTA, zoom = if (base != null) 15.5 else 11.5,
@@ -200,7 +209,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                 alTocarPunto = { id -> abrir(Capa.Paradero(id)) },
                 alMover = { c -> centroMapa = c },
                 buses = busesMapa,
-                trafico = CapasMapa.trafico && !tomtom && vivos?.feed?.live == true,
+                trafico = CapasMapa.trafico && !tomtom && vivos?.feed?.enVivo == true,
                 flujo = CapasMapa.trafico && tomtom,
                 incidentes = if (CapasMapa.trafico) incid?.incidents.orEmpty() else emptyList(),
                 alTocarBus = { tocado = it; Tacto.tic() },
@@ -212,23 +221,23 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
         sobreMapa = {
             CapasDelMapa(sobreMapa = true)
             AnimatedVisibility(lejos, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                ChipSel("Buscar en esta zona", false, Icons.Rounded.Search, sobreMapa = true) { Tacto.alternar(true); zona = centroMapa; cerca = null; centroMapa = null }
+                ChipSel("Buscar en esta zona", false, Icons.Rounded.Search, sobreMapa = true, accion = true) { Tacto.alternar(true); zona = centroMapa; cerca = null; centroMapa = null }
             }
         },
         cabecera = {
             item("saludo") {
                 Column(Modifier.padding(horizontal = Margen).padding(bottom = 16.dp)) {
                     Text(saludo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Acento)
-                    if (proximo != null) TituloProximo(proximo.first, proximo.second, vivos?.buses.orEmpty(), feed?.live == true)
+                    if (proximo != null) TituloProximo(proximo.first, proximo.second, vivos?.takeIf { it.feed.enVivo }?.buses.orEmpty(), feedSalidas)
                     else Text(if (zona != null) "Paraderos en esta zona" else "Rutas cerca de ti", style = LectorType.Display, color = LectorColors.Text, modifier = Modifier.padding(top = 6.dp).semantics { heading() })
                 }
             }
             if (proximo != null) item("proximo") {
                 val (s, a) = proximo
-                val vivo = feed?.live == true && a.basis != "scheduled"
+                val vivo = feedSalidas?.enVivo == true && a.basis != "scheduled"
                 TarjetaProximo(
                     codigoVisible(a.code, a.name), a.system, a.name.ifBlank { s.name }, a.minutes, vivo,
-                    if (vivo) "Estimado en vivo" else "Según horario", if (vivo) LectorColors.Bien else LectorColors.Muted,
+                    if (vivo) "Estimado en vivo" else if (feedSalidas?.viejo == true) "Sin conexión, último dato" else "Según horario", if (vivo) LectorColors.Bien else LectorColors.Muted,
                     Modifier.padding(horizontal = Margen).padding(bottom = 12.dp), detalle = s.name,
                     alTocar = { abrir(Capa.Paradero(s.id)) },
                 )
@@ -245,7 +254,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         EstadoDatos(feed)
                         val n = vivos?.buses?.size
-                        if (n != null && vivos?.feed?.live == true && n > 0) Pildora(Icons.Rounded.DirectionsBus, "$n buses cerca")
+                        if (n != null && vivos?.feed?.enVivo == true && n > 0) Pildora(Icons.Rounded.DirectionsBus, "$n buses cerca")
                     }
                 }
             }
@@ -269,15 +278,14 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
             if (Vigia.esperas.isNotEmpty()) item("esperas") { EsperasActivas() }
             item("tullave") { AccesoTarjeta { abrir(Capa.Tarjeta) } }
             item("vias") { ResumenVias(vivos?.traffic, novedades, incidCerca, { abrir(Capa.Vias) }) { abrir(Capa.Novedades) } }
-            val sal = salidas
             if (base != null && cerca?.isNotEmpty() == true) {
                 item("sal-t") { Parte("Salen cerca de ti") }
                 if (sal == null) item("sal-c") { CargandoFilas(3) }
                 else if (sal.isEmpty()) item("sal-v") { Text("No hay salidas en la próxima hora en los paraderos cercanos.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(horizontal = Margen)) }
                 else {
                     val (tm, sitp) = sal.partition { esTransMilenio(it.second.system) }
-                    if (sitp.isNotEmpty()) item("sal-sitp") { GrupoSalidas("SITP", colorSistema("zonal_urbano"), sitp, feedParaderos?.live == true, abrir) }
-                    if (tm.isNotEmpty()) item("sal-tm") { GrupoSalidas("TransMilenio y alimentadores", colorSistema("troncal"), tm, feedParaderos?.live == true, abrir) }
+                    if (sitp.isNotEmpty()) item("sal-sitp") { GrupoSalidas("SITP", colorSistema("zonal_urbano"), sitp, feedParaderos?.enVivo == true, abrir) }
+                    if (tm.isNotEmpty()) item("sal-tm") { GrupoSalidas("TransMilenio y alimentadores", colorSistema("troncal"), tm, feedParaderos?.enVivo == true, abrir) }
                 }
             }
             // Sin nada guardado, lo que más sirve es guardar el paradero donde estás: así sus buses salen aquí al abrir la app.
@@ -295,9 +303,9 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
             if (Guardados.paraderos.isNotEmpty()) {
                 item("guardados-t") { Seccion("Tus paraderos") }
                 item("guardados") {
-                    // Perezosa: con muchos guardados solo se componen (y consultan) los que se ven.
+                    // Perezosa: con muchos guardados solo se componen los que se ven.
                     LazyRow(contentPadding = PaddingValues(horizontal = Margen), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        itemsIndexed(Guardados.paraderos, key = { i, g -> "g$i-${g.id}" }) { _, g -> TarjetaGuardado(g, llegadas[g.id], feedParaderos?.live == true) { abrir(Capa.Paradero(g.id)) } }
+                        itemsIndexed(Guardados.paraderos, key = { i, g -> "g$i-${g.id}" }) { _, g -> TarjetaGuardado(g, llegadas[g.id]?.alDia(feedParaderos), feedParaderos?.enVivo == true) { abrir(Capa.Paradero(g.id)) } }
                     }
                 }
             }
@@ -342,9 +350,9 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
  * posición va en vivo, a qué distancia viene y a qué velocidad.
  */
 @Composable
-private fun TituloProximo(s: Stop, a: Arrival, buses: List<Bus>, feedVivo: Boolean) {
+private fun TituloProximo(s: Stop, a: Arrival, buses: List<Bus>, feed: Feed?) {
     // Mismo criterio que el paradero: en vivo solo si el feed lo está y la llegada no es de horario.
-    val vivo = feedVivo && a.basis != "scheduled"
+    val vivo = feed?.enVivo == true && a.basis != "scheduled"
     val bus = if (!vivo) null else buses.filter { b -> b.code == a.code }.minByOrNull { b -> metrosEntre(b.lat to b.lon, s.lat to s.lon) }
         ?.takeIf { b -> metrosEntre(b.lat to b.lon, s.lat to s.lon) < 8000 }
     val min = a.minutes ?: 0
@@ -356,7 +364,7 @@ private fun TituloProximo(s: Stop, a: Arrival, buses: List<Bus>, feedVivo: Boole
         val donde = if (m < 1000) "a ${(m / 10).toInt() * 10} m" else "a ${"%.1f".format(m / 1000).replace('.', ',')} km"
         b.kmh?.takeIf { k -> k >= 1 }?.let { k -> "$donde y ${k.toInt()} km/h" } ?: donde
     }
-    Text("$camino. ${if (vivo) listOfNotNull("En vivo", viene).joinToString(", ") else "Según horario"}.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 6.dp))
+    Text("$camino. ${if (vivo) listOfNotNull("En vivo", viene).joinToString(", ") else if (feed?.viejo == true) "Sin conexión, último dato hace ${feed.minutos} min" else "Según horario"}.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 6.dp))
 }
 
 /** Lo que se pinta sobre el mapa: buses en vivo y tráfico. */
@@ -393,9 +401,9 @@ private fun AccesosDestino(abrir: (Capa) -> Unit) {
     if (casa == null && trabajo == null && recientes.isEmpty()) return
     fun ir(p: Place) { Tacto.tic(); Planeador.hasta = p; abrir(Capa.IrA) }
     Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        casa?.let { c -> ChipSel("Casa", false, Icons.Rounded.Home) { ir(c) } }
-        trabajo?.let { t -> ChipSel("Trabajo", false, Icons.Rounded.Work) { ir(t) } }
-        recientes.forEach { r -> ChipSel(r.name.let { n -> if (n.length > 24) n.take(23) + "…" else n }, false, Icons.Rounded.History) { ir(r) } }
+        casa?.let { c -> ChipSel("Casa", false, Icons.Rounded.Home, accion = true) { ir(c) } }
+        trabajo?.let { t -> ChipSel("Trabajo", false, Icons.Rounded.Work, accion = true) { ir(t) } }
+        recientes.forEach { r -> ChipSel(r.name.let { n -> if (n.length > 24) n.take(23) + "…" else n }, false, Icons.Rounded.History, accion = true) { ir(r) } }
     }
 }
 
@@ -519,9 +527,9 @@ private fun AccesoTarjeta(onClick: () -> Unit) {
 private fun EstadoDatos(feed: Feed?) {
     if (feed == null) return
     Row(Modifier.clip(SuaveShape(14.dp)).background(LectorColors.Card).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (feed.live) PuntoVivo() else Icon(Icons.Rounded.Schedule, null, tint = LectorColors.Muted, modifier = Modifier.size(14.dp))
+        if (feed.enVivo) PuntoVivo() else Icon(Icons.Rounded.Schedule, null, tint = LectorColors.Muted, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(8.dp))
-        Text(if (feed.live) "TransMilenio en vivo" else "Sin datos en vivo · según horario", style = LectorType.Label, color = LectorColors.Text)
+        Text(if (feed.enVivo) "TransMilenio en vivo" else if (feed.viejo) "Sin conexión hace ${feed.minutos} min" else "Sin datos en vivo · según horario", style = LectorType.Label, color = LectorColors.Text)
     }
 }
 
@@ -991,7 +999,7 @@ fun BuscarScreen(abrir: (Capa) -> Unit) {
                 }
                 Seccion("Prueba con")
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Margen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("K635", "B10", "Portal Norte", "Calle 72", "H710", "TransMiCable").forEach { ChipSel(it, false) { texto = it } }
+                    listOf("K635", "B10", "Portal Norte", "Calle 72", "H710", "TransMiCable").forEach { ChipSel(it, false, accion = true) { texto = it } }
                 }
                 Text("Las rutas SITP en pareja (como K635 y H635) aparecen con el código que lleva el bus.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(horizontal = Margen, vertical = 18.dp))
             }
@@ -1076,7 +1084,7 @@ fun GuardadosScreen(abrir: (Capa) -> Unit) {
         }
         if (Guardados.paraderos.isNotEmpty()) item("pt") { Seccion("Paraderos · próximos buses") }
         itemsIndexed(Guardados.paraderos, key = { i, x -> "p$i-" + x.id }) { _, g ->
-            ParaderoConBuses(g, llegadas?.let { l -> l.stops.firstOrNull { it.id == g.id }?.arrivals.orEmpty() }, llegadas?.feed?.live == true, Modifier.revelar("gp" + g.id), { abrir(Capa.Paradero(g.id)) }) {
+            ParaderoConBuses(g, llegadas?.let { l -> l.stops.firstOrNull { it.id == g.id }?.arrivals.orEmpty().alDia(l.feed) }, llegadas?.feed?.enVivo == true, Modifier.revelar("gp" + g.id), { abrir(Capa.Paradero(g.id)) }) {
                 Guardados.quitarParadero(g.id); Avisos.mostrar("Quitado de guardados", "Deshacer") { Guardados.devolver(g) }
             }
         }

@@ -84,14 +84,17 @@ object Api {
         simulado?.invoke(ruta)?.let { return it }
         val viaje = candado.withLock {
             if (vigencia > 0) memoria.get(ruta)?.takeIf { System.currentTimeMillis() - it.en < vigencia }?.let { return it.cuerpo }
-            val v = enCurso.getOrPut(ruta) {
-                EnCurso(alcance.async {
+            val v = enCurso[ruta] ?: run {
+                lateinit var esta: EnCurso
+                esta = EnCurso(alcance.async {
                     try {
                         descargar(ruta).also { c -> if (vigencia > 0) candado.withLock { memoria.put(ruta, Guardado(c, System.currentTimeMillis())) } }
                     } finally {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { candado.withLock { enCurso.remove(ruta) } }
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { candado.withLock { if (enCurso[ruta] === esta) enCurso.remove(ruta) } }
                     }
                 })
+                enCurso[ruta] = esta
+                esta
             }
             v.esperando++
             v
@@ -101,7 +104,14 @@ object Api {
         } finally {
             // Si ya nadie espera esta respuesta (se cerró la pantalla, se siguió escribiendo), se corta la descarga.
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                candado.withLock { viaje.esperando--; if (viaje.esperando == 0 && viaje.tarea.isActive) viaje.tarea.cancel() }
+                candado.withLock {
+                    viaje.esperando--
+                    if (viaje.esperando == 0 && viaje.tarea.isActive) {
+                        viaje.tarea.cancel()
+                        // Fuera de la lista ya mismo: «Reintentar» no debe engancharse a una descarga cancelada.
+                        if (enCurso[ruta] === viaje) enCurso.remove(ruta)
+                    }
+                }
             }
         }
     }

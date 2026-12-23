@@ -104,10 +104,12 @@ class VigiaServicio : Service() {
 
     private suspend fun revisar() {
         val nm = getSystemService(NotificationManager::class.java)
+        // Una consulta liviana para todas las esperas, no el detalle completo de cada paradero.
+        val r = runCatching { withContext(EnFondo) { Api.llegadas(Vigia.esperas.map { it.paradero }.distinct()) } }.getOrNull()
         for (e in Vigia.esperas.toList()) {
             if (System.currentTimeMillis() - e.desde > 90 * 60_000) { Vigia.quitar(this, e.clave); continue }
-            val det = runCatching { withContext(EnFondo) { Api.paradero(e.paradero) } }.getOrNull() ?: continue
-            val llegada = det.arrivals.filter { it.code == e.codigo }.minByOrNull { it.minutes ?: Int.MAX_VALUE }
+            val llegadas = r?.stops?.firstOrNull { it.id == e.paradero }?.arrivals ?: continue
+            val llegada = llegadas.filter { it.code == e.codigo }.minByOrNull { it.minutes ?: Int.MAX_VALUE }
             val m = llegada?.minutes
             if (m == null) {
                 // El servidor respondió pero la ruta, que ya habíamos visto, dejó de aparecer: tras 3 rondas seguidas,

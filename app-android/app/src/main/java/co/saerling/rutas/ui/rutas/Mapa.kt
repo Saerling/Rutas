@@ -96,6 +96,8 @@ fun Mapa(
     buses: List<Bus> = emptyList(),
     yo: Pair<Double, Double>? = null,
     encuadrar: List<Pair<Double, Double>> = emptyList(),
+    /** Cambia este número para volver a encuadrar lo mismo (tocar otra vez la misma zona). */
+    vezEncuadre: Int = 0,
     alTocarPunto: ((String) -> Unit)? = null,
     /** Cambia este número para volar a [centrarEn] (botón «mi ubicación»). */
     pedido: Int = 0,
@@ -496,7 +498,7 @@ fun Mapa(
     }
     // Se encuadra una vez por cada conjunto nuevo (otro paradero, otra ruta); moverse con el GPS no mueve la cámara.
     val claveEncuadre = encuadrar.map { "%.4f,%.4f".format(it.first, it.second) }.distinct().sorted().joinToString("|")
-    LaunchedEffect(mapa, claveEncuadre) {
+    LaunchedEffect(mapa, claveEncuadre, vezEncuadre) {
         val m = mapa ?: return@LaunchedEffect
         val pts = encuadrar.distinct()
         if (pts.size >= 2) {

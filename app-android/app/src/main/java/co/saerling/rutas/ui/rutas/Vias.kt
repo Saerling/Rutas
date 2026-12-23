@@ -46,6 +46,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { runCatching { Api.incidentes() }.onSuccess { incid = it }; delay(10 * 60_000) } }
     val tomtom = incid?.source != null
 
+    var vez by remember { mutableIntStateOf(0) }
     val pagina = rememberEstadoPagina()
     MapaConPagina(
         titulo = "Estado de las vías",
@@ -53,10 +54,10 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
         onBack = onBack,
         mapa = { pedido ->
             Mapa(
-                Modifier.fillMaxSize(), centro = Ubicacion.BOGOTA, zoom = 11.2,
+                Modifier.fillMaxSize(), centro = Ubicacion.BOGOTA, zoom = if (foco != null) 14.5 else 11.2,
                 zonas = if (tomtom) emptyList() else dato?.cells.orEmpty(), yo = Ubicacion.actual,
                 flujo = tomtom, incidentes = incid?.incidents.orEmpty(),
-                encuadrar = listOfNotNull(foco),
+                encuadrar = listOfNotNull(foco), vezEncuadre = vez,
                 pedido = pedido, centrarEn = Ubicacion.actual,
             )
         },
@@ -73,7 +74,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
             when {
                 error && d == null -> item("e") { Vacio("No pudimos medir el tráfico", "Revisa tu conexión.", "Reintentar") { intento++ } }
                 d == null -> item("c") { CargandoFilas(3) }
-                !d.feed.live -> item("nv") { Vacio("Sin datos en vivo ahora", "TransMilenio no está publicando la posición de los buses.") }
+                !d.feed.enVivo -> item("nv") { Vacio("Sin datos en vivo ahora", "TransMilenio no está publicando la posición de los buses.") }
                 d.cells.isEmpty() -> item("mid") { Vacio("Midiendo…", "Comparamos dos reportes seguidos de cada bus; en unos segundos aparece.") }
                 else -> {
                     val lentas = d.cells.filter { it.level == "lento" }.sortedBy { it.kmh }
@@ -101,7 +102,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
                         item("l-t") { Parte("Dónde está más lento") }
                         items(lentas.take(12).size) { i ->
                             val z = lentas[i]
-                            Row(Modifier.fillMaxWidth().resaltable { foco = z.lat to z.lon; pagina.verMapa() }.padding(horizontal = Margen, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().resaltable { foco = z.lat to z.lon; vez++; pagina.verMapa() }.padding(horizontal = Margen, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(colorTrafico(z.level).copy(alpha = 0.16f)), Alignment.Center) {
                                     Text("${z.kmh}", style = LectorType.Section.copy(fontWeight = FontWeight.Bold), color = colorTrafico(z.level))
                                 }
@@ -121,7 +122,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
                 item("i-t") { Parte("Trancones, accidentes y cierres") }
                 items(inc.take(15).size) { k ->
                     val i = inc[k]
-                    Row(Modifier.fillMaxWidth().resaltable { foco = i.lat to i.lon; pagina.verMapa() }.padding(horizontal = Margen, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().resaltable { foco = i.lat to i.lon; vez++; pagina.verMapa() }.padding(horizontal = Margen, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(colorIncidente(i.kind, i.magnitude).copy(alpha = 0.16f)), Alignment.Center) {
                             Icon(when (i.kind) { "accidente" -> Icons.Rounded.CarCrash; "cierre" -> Icons.Rounded.Block; "obra" -> Icons.Rounded.Construction; "trancon" -> Icons.Rounded.Traffic; else -> Icons.Rounded.Warning }, null, tint = colorIncidente(i.kind, i.magnitude), modifier = Modifier.size(20.dp))
                         }

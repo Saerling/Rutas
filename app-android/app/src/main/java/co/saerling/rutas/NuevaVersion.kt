@@ -72,9 +72,9 @@ object NuevaVersion {
             val codigo = etiqueta.substringAfterLast('.').substringAfterLast('-').toLongOrNull() ?: return@withContext null
             val assets = o.optJSONArray("assets")
             val apks = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }.filter { it.optString("name").endsWith(".apk") }
-            // Hay un APK por procesador: el que termina en «-32bits» solo es para los celulares que no son de 64.
+            // Hay un APK por procesador: el que dice «32bits» solo es para los celulares que no son de 64.
             val de32 = "arm64-v8a" !in android.os.Build.SUPPORTED_ABIS
-            val apk = apks.firstOrNull { it.optString("name").endsWith("-32bits.apk") == de32 } ?: apks.firstOrNull() ?: return@withContext null
+            val apk = apks.firstOrNull { it.optString("name").contains("32bits") == de32 } ?: apks.firstOrNull() ?: return@withContext null
             val v = Version(
                 nombre = etiqueta.removePrefix("v"),
                 codigo = codigo,

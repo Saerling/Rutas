@@ -1,5 +1,6 @@
 package co.saerling.rutas.ui.rutas
 
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -52,7 +53,10 @@ import co.saerling.rutas.fx.pulso
 /** Margen lateral de las páginas, el de Mochy. */
 val Margen = 20.dp
 /** Espacio libre al final de cada lista para que la barra flotante no tape la última fila. */
-val FinLista = 116.dp
+val FinLista @Composable get() = SobreBarra + 28.dp + SobreBarraFlota.alto + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+/** Cuánto ocupa lo que flota sobre la barra de pestañas (el viaje en curso o «¿En qué bus vas?»); 0 si no hay nada. */
+object SobreBarraFlota { var alto by androidx.compose.runtime.mutableStateOf(0.dp) }
 
 /**
  * Página de pestaña como las de Mochy: título grande que se encoge al hacer scroll, contenido en una lista perezosa
