@@ -58,12 +58,12 @@ def archivos(etiqueta):
         pagina += 1
 
 
-def bajar(a):
+def bajar(a, intentos=3):
     try:  # la descarga pública no gasta cupo de la API
         with urllib.request.urlopen(a["browser_download_url"], timeout=120) as r:
             datos = r.read()
     except Exception:
-        datos = gh("api", "-H", "Accept: application/octet-stream", f"repos/{REPO}/releases/assets/{a['id']}", binario=True)
+        datos = gh("api", "-H", "Accept: application/octet-stream", f"repos/{REPO}/releases/assets/{a['id']}", binario=True, intentos=intentos)
     if len(datos) != a["size"]:
         raise RuntimeError(f"{a['name']}: bajada incompleta")
     return datos
@@ -196,7 +196,7 @@ def descargar(carpeta):
                 if m.group(1) < hace(75):
                     borrar(a)  # ya no se usa
                 elif m.group(1) >= hace(45) and not os.path.exists(os.path.join(carpeta, nombre)):
-                    datos = bajar(a)
+                    datos = bajar(a, intentos=1)  # si "unir" lo acaba de borrar, insistir solo gasta tiempo y cupo
                     with open(os.path.join(carpeta, nombre), "wb") as f:
                         f.write(datos)
             except Exception as e:
