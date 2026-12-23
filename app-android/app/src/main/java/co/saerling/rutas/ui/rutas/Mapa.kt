@@ -165,6 +165,9 @@ fun Mapa(
                 }
                 m.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder().target(LatLng(centro.first, centro.second)).zoom(zoom).build()
                 // Escuchas una sola vez por mapa (no en cada cambio de estilo), con la acción más reciente.
+                // Con la cámara en movimiento vuelve el fundido: también frena el acomodo de etiquetas, que si no se rehace en cada cuadro.
+                m.addOnCameraMoveStartedListener { m.style?.transition = org.maplibre.android.style.layers.TransitionOptions(0L, 0L, true) }
+                m.addOnCameraIdleListener { m.style?.transition = org.maplibre.android.style.layers.TransitionOptions(0L, 0L, false) }
                 m.addOnCameraMoveStartedListener { razon -> if (razon == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movidoPorUsuario[0] = true }
                 // Solo arrastrar; acercar o alejar con dos dedos no suelta el bus.
                 m.addOnMoveListener(object : MapLibreMap.OnMoveListener {
@@ -408,9 +411,9 @@ fun Mapa(
             // movimiento, 20 por segundo rehacían la fuente del mapa casi en cada cuadro y calentaban el teléfono.
             val intervalo = when {
                 quieto -> BusesEnMovimiento.QUIETO_MS
-                zoomAhora < 13.0 -> BusesEnMovimiento.CUADRO_LEJOS_MS
                 // En su tarjeta pequeña un bus avanza un par de puntos por cuadro: tres por segundo bastan.
                 entorno?.enTarjeta?.value == true -> 350L
+                zoomAhora < 13.0 -> BusesEnMovimiento.CUADRO_LEJOS_MS
                 ahorro -> BusesEnMovimiento.CUADRO_LEJOS_MS
                 vistos > BusesEnMovimiento.MUCHOS -> BusesEnMovimiento.CUADRO_LLENO_MS
                 else -> BusesEnMovimiento.CUADRO_MS
@@ -617,17 +620,19 @@ private fun sinEstiron(vista: android.view.ViewGroup) {
     val textura = (0 until vista.childCount).map { vista.getChildAt(it) }.filterIsInstance<android.view.TextureView>().firstOrNull() ?: return
     val suyo = textura.surfaceTextureListener ?: return
     textura.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-        var ancho = 0; var alto = 0; var ajustado = false
+        var ancho = 0; var alto = 0; var ajustado = false; var saltar = false
         override fun onSurfaceTextureAvailable(s: android.graphics.SurfaceTexture, w: Int, h: Int) { ancho = w; alto = h; suyo.onSurfaceTextureAvailable(s, w, h) }
         override fun onSurfaceTextureSizeChanged(s: android.graphics.SurfaceTexture, w: Int, h: Int) {
             // Si aún no llega el dibujo del cambio anterior, lo que se ve sigue siendo del tamaño de antes.
             if (ancho > 0 && alto > 0 && w > 0 && h > 0) {
                 textura.setTransform(android.graphics.Matrix().apply { setScale(ancho.toFloat() / w, alto.toFloat() / h, w / 2f, h / 2f) }); ajustado = true
+                // Android avisa una vez por el cambio mismo, sin dibujo nuevo: ese aviso no cuenta. Y nunca queda puesto de más.
+                saltar = true; textura.postDelayed({ if (ajustado) soltar() }, 500)
             }
             suyo.onSurfaceTextureSizeChanged(s, w, h)
         }
         override fun onSurfaceTextureDestroyed(s: android.graphics.SurfaceTexture): Boolean { soltar(); return suyo.onSurfaceTextureDestroyed(s) }
-        override fun onSurfaceTextureUpdated(s: android.graphics.SurfaceTexture) { if (ajustado) soltar(); suyo.onSurfaceTextureUpdated(s) }
-        private fun soltar() { ancho = textura.width; alto = textura.height; ajustado = false; textura.setTransform(null) }
+        override fun onSurfaceTextureUpdated(s: android.graphics.SurfaceTexture) { if (saltar) saltar = false else if (ajustado) soltar(); suyo.onSurfaceTextureUpdated(s) }
+        private fun soltar() { ancho = textura.width; alto = textura.height; ajustado = false; saltar = false; textura.setTransform(null) }
     }
 }

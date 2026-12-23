@@ -29,7 +29,7 @@ jobs:
           ls -l ../Rutas-*.apk
       - name: Notas de la versión (el mensaje del commit, sin firmas; la app las muestra en «Nueva versión»)
         env: { MSG: "${{ github.event.head_commit.message }}" }
-        run: printf '%s\n' "$MSG" | grep -viE '^(co-authored-by|claude-session|generated with)' > ../notas.md || true
+        run: printf '%s\n' "${MSG:-$(git log -1 --format=%B)}" | sed 's/^\[prueba\] *//' | grep -viE '^(co-authored-by|claude-session|generated with)' > ../notas.md || true
       - uses: actions/upload-artifact@v4
         with: { name: Rutas-apk, path: "Rutas-*.apk", retention-days: 7 }
       - uses: softprops/action-gh-release@v2
