@@ -337,9 +337,10 @@ fun Mapa(
             ))
             s.addLayer(SymbolLayer("buses-codigo", "buses").withProperties(
                 iconImage(Expression.get("etiqueta")), iconAnchor("top"), iconOffset(desplazamientoEtiqueta()),
-                iconAllowOverlap(Expression.eq(Expression.get("foco"), 1)), iconOptional(true),
-                symbolSortKey(Expression.product(Expression.literal(-1), Expression.get("foco"))),
-            ).apply { minZoom = 13f })
+                // Cuáles caben lo decide la app (conCodigo): dejado al mapa, cada movimiento de un bus reiniciaba el fundido de su
+                // etiqueta y los códigos nunca alcanzaban a verse.
+                iconAllowOverlap(true), iconIgnorePlacement(true), symbolSortKey(Expression.get("foco")),
+            ).withFilter(Expression.eq(Expression.get("conCodigo"), 1)).apply { minZoom = 13f })
             s.addLayer(CircleLayer("incidentes-punto", "incidentes").withProperties(
                 circleRadius(6.5f), circleColor(Expression.get("color")), circleStrokeColor(0xFFFFFFFF.toInt()), circleStrokeWidth(2f),
             ).withFilter(Expression.eq(Expression.get("punto"), true)))
@@ -386,10 +387,9 @@ fun Mapa(
     // En su tarjeta el mapa es una vista previa: sin los códigos de los buses (se amontonan) ni el fundido de 300 ms de las
     // etiquetas, que con buses moviéndose lo dejaba dibujando sin parar. Abierto, todo como siempre.
     val chico = entorno?.chico?.value == true
-    val fundido = remember(estilo) { estilo?.transition }
     LaunchedEffect(estilo, chico) {
         val s = estilo ?: return@LaunchedEffect
-        s.transition = if (chico || fundido == null) org.maplibre.android.style.layers.TransitionOptions(0L, 0L, false) else fundido
+        s.transition = if (chico) org.maplibre.android.style.layers.TransitionOptions(0L, 0L, false) else org.maplibre.android.style.layers.TransitionOptions(300L, 0L, true)
         s.getLayer("buses-codigo")?.setProperties(visibility(if (chico) "none" else "visible"))
     }
     val seguirIdActual = rememberUpdatedState(seguirId)
@@ -404,6 +404,8 @@ fun Mapa(
         var vistos = 0
         var vacio = false
         var firmaPrevia = 0L
+        var conCodigo = emptySet<String>()
+        val etiquetas = HashSet<String>()
         while (true) {
             // Mientras el mapa no se ve, los buses se congelan (ni un cuadro).
             if (tapado()) { androidx.compose.runtime.snapshotFlow { tapado() }.first { !it }; ultimoCuadro = 0L; firmaPrevia = 0L }
@@ -455,7 +457,7 @@ fun Mapa(
             val latRef = camara?.target?.latitude ?: 4.65
             val pxLon = 2 * 360.0 / (512.0 * Math.pow(2.0, zoomAhora)) // dos dp
             val pxLat = (pxLon * Math.cos(Math.toRadians(latRef))).coerceAtLeast(1e-9)
-            var firma = 1125899906842597L + (if (inclinado) 7L else 0L) + Math.round(vista) * 31L
+            var firma = 1125899906842597L + (if (inclinado) 7L else 0L) + (if (entorno?.chico?.value == true) 3L else 0L) + Math.round(vista) * 31L
             for (b in cuadro) {
                 firma = firma * 31 + b.id.hashCode()
                 firma = firma * 31 + Math.round(b.en[0] / pxLon)
@@ -465,6 +467,9 @@ fun Mapa(
             }
             if (firma == firmaPrevia) continue
             firmaPrevia = firma
+            conCodigo = if (entorno?.chico?.value == true || zoomAhora < 13.0) emptySet() else codigosQueCaben(cuadro, resaltado, conCodigo, 2 / pxLon, 2 / pxLat)
+            // El dibujo de cada código entra al mapa antes de usarse: así sale desde el primer cuadro.
+            for (b in cuadro) if (b.id in conCodigo && etiquetas.add(b.etiqueta)) s.addImage(b.etiqueta, IconosMapa.etiqueta(ctx, b.codigo.orEmpty(), colorSistema(b.sistema).toArgb()))
             fuente.setGeoJson(FeatureCollection.fromFeatures(cuadro.map { b ->
                 Feature.fromGeometry(Point.fromLngLat(b.en[0], b.en[1])).apply {
                     addStringProperty("id", b.id)
@@ -472,6 +477,7 @@ fun Mapa(
                     addStringProperty("codigo", b.codigo.orEmpty())
                     addStringProperty("sistema", b.sistemaClave)
                     addStringProperty("etiqueta", b.etiqueta)
+                    addNumberProperty("conCodigo", if (b.id in conCodigo) 1 else 0)
                     addNumberProperty("rumbo", if (inclinado) 0.0 else b.rumbo)
                     addNumberProperty("foco", if (b.id == resaltado) 1 else 0)
                     addNumberProperty("viejo", if (b.viejo) 1 else 0)
@@ -625,12 +631,13 @@ private fun sinEstiron(vista: MapView) {
     val suyo = textura.surfaceTextureListener ?: return
     var foto: android.widget.ImageView? = null
     var dibujos = 0
+    var vez = 0
     fun soltar() {
         val f = foto ?: return
         foto = null
         f.animate().alpha(0f).setDuration(120).withEndAction { vista.removeView(f) }.start()
     }
-    vista.addOnDidFinishRenderingFrameListener { _, _, _ -> if (foto != null && ++dibujos == 3) textura.postDelayed({ soltar() }, 60) }
+    vista.addOnDidFinishRenderingFrameListener { _, _, _ -> if (foto != null && ++dibujos == 3) textura.postDelayed({ if (dibujos >= 3) soltar() }, 60) }
     textura.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener by suyo {
         var ancho = 0; var alto = 0
         override fun onSurfaceTextureAvailable(s: android.graphics.SurfaceTexture, w: Int, h: Int) { ancho = w; alto = h; suyo.onSurfaceTextureAvailable(s, w, h) }
@@ -638,17 +645,34 @@ private fun sinEstiron(vista: MapView) {
             // Con una foto puesta (abrir y cerrar rápido) sirve la misma: lo que hay debajo aún no está listo.
             if (foto == null && ancho > 0 && alto > 0) runCatching { textura.getBitmap(ancho, alto) }.getOrNull()?.let { b ->
                 b.density = android.graphics.Bitmap.DENSITY_NONE
-                val f = android.widget.ImageView(vista.context).apply { scaleType = android.widget.ImageView.ScaleType.CENTER; setImageBitmap(b); setBackgroundColor(LectorColors.Bg.toArgb()) }
+                val f = android.widget.ImageView(vista.context).apply { scaleType = android.widget.ImageView.ScaleType.CENTER; setImageBitmap(b); setBackgroundColor(if (TemaActual.oscuro) 0xFF0E0E0E.toInt() else 0xFFF2F2F0.toInt()) }
                 f.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
                 vista.addView(f, 1, android.widget.FrameLayout.LayoutParams(-1, -1))
                 f.layout(0, 0, w, h)
                 foto = f
-                // Nunca se queda puesta, aunque el mapa no vuelva a dibujar.
-                textura.postDelayed({ if (foto === f) soltar() }, 1500)
             }
             dibujos = 0
+            // Nunca se queda puesta, aunque el mapa no vuelva a dibujar.
+            val esta = ++vez; textura.postDelayed({ if (esta == vez) soltar() }, 1500)
             ancho = w; alto = h
             suyo.onSurfaceTextureSizeChanged(s, w, h)
         }
     }
+}
+
+/**
+ * Los buses cuyo código cabe en el mapa sin montarse en otro. Primero el que tocaste y los que ya lo mostraban (para que
+ * no titilen). [dpLon] y [dpLat]: puntos de pantalla por grado con el zoom de ahora.
+ */
+internal fun codigosQueCaben(buses: List<BusDibujado>, resaltado: String?, previos: Set<String>, dpLon: Double, dpLat: Double): Set<String> {
+    val puestos = ArrayList<DoubleArray>()
+    val caben = LinkedHashSet<String>()
+    for (b in buses.sortedByDescending { (if (it.id == resaltado) 2 else 0) + (if (it.id in previos) 1 else 0) }) {
+        if (caben.size >= 60) break
+        val x = b.en[0] * dpLon; val y = b.en[1] * dpLat
+        val medio = (b.codigo.orEmpty().length.coerceAtLeast(3) * 7 + 16) / 2.0
+        if (puestos.any { p -> Math.abs(p[0] - x) < p[2] + medio && Math.abs(p[1] - y) < 21 }) continue
+        puestos.add(doubleArrayOf(x, y, medio)); caben.add(b.id)
+    }
+    return caben
 }

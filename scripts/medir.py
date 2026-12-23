@@ -126,7 +126,7 @@ with open(f"{salida}/gps.txt", "w") as f:
 
 # El mapa de la tarjeta crece y vuelve (solo en las versiones que lo tienen): queda en video para revisarlo.
 grab = subprocess.Popen(["adb", "shell", "screenrecord --time-limit 25 --size 540x1200 /sdcard/v.mp4"])
-time.sleep(2); m["abrio_mapa"] = tocar("Ver en el mapa", intentos=1); time.sleep(4); foto("7-mapa")
+time.sleep(2); m["abrio_mapa"] = tocar("Ver en el mapa", intentos=1); time.sleep(9); foto("7-mapa")
 if m["abrio_mapa"]:
     sh("input keyevent 4")
 time.sleep(3); foto("8-mapa-cerrado"); grab.wait(); adb("pull", "/sdcard/v.mp4", f"{salida}/mapa.mp4")

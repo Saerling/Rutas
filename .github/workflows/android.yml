@@ -57,6 +57,9 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.14.3" }
+      # Las piezas de Android que baja Robolectric (~200 MB): guardadas, no se bajan cada vez ni fallan si Maven se cae.
+      - uses: actions/cache@v4
+        with: { path: ~/.m2/repository, key: "robolectric-${{ hashFiles('app-android/app/build.gradle.kts') }}", restore-keys: robolectric- }
       - name: Capturas de pantalla (Robolectric)
         run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
       - name: Dejar las capturas a la mano (versión de datos «capturas», no es una versión de la app)
