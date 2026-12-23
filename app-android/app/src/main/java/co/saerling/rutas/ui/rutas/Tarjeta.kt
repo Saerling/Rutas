@@ -99,17 +99,7 @@ fun TarjetaScreen(onBack: () -> Unit) {
         else -> "esperando"
     }
 
-    LazyColumn(Modifier.fillMaxSize().background(LectorColors.Bg), contentPadding = PaddingValues(bottom = 48.dp)) {
-        item("barra") {
-            Row(Modifier.statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(SuaveShape(15.dp)).background(LectorColors.Card).pressable(onBack), Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", tint = LectorColors.Text)
-                }
-            }
-        }
-        item("titulo") {
-            Text("Tu TuLlave", style = LectorType.Display, color = LectorColors.Text, modifier = Modifier.padding(horizontal = Margen).padding(top = 4.dp, bottom = 18.dp))
-        }
+    PaginaPestana("Tu TuLlave", atras = onBack) {
         item("tarjeta") {
             AnimatedContent(
                 targetState = clave,
@@ -119,7 +109,7 @@ fun TarjetaScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(horizontal = Margen)) {
                     when (k) {
                         "sin" -> Fallo("Este teléfono no lee tarjetas", "Necesitas un teléfono con NFC.", null, null)
-                        "apagado" -> Tarjeta(radio = 28.dp) {
+                        "apagado" -> Tarjeta(radio = 20.dp) {
                             Icon(Icons.Rounded.Nfc, null, tint = LectorColors.Text, modifier = Modifier.size(30.dp))
                             Text("Activa el NFC", style = LectorType.Hero, color = LectorColors.Text, modifier = Modifier.padding(top = 10.dp))
                             Text("Está en los ajustes rápidos del celular. Apenas lo enciendas, empezamos a leer.", style = LectorType.Body, color = LectorColors.Muted)
@@ -153,7 +143,7 @@ fun TarjetaScreen(onBack: () -> Unit) {
 @Composable
 private fun Fallo(titulo: String, cuerpo: String, accion: String?, alAccion: (() -> Unit)?) {
     Column {
-        Column(Modifier.fillMaxWidth().clip(SuaveShape(24.dp)).background(LectorColors.Card).padding(18.dp)) {
+        Column(Modifier.fillMaxWidth().clip(SuaveShape(20.dp)).background(LectorColors.Card).padding(18.dp)) {
             Text(titulo, style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text)
             Text(cuerpo, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 4.dp))
         }
@@ -189,7 +179,7 @@ private fun Esperando() {
 @Composable
 private fun DibujoTarjeta(modifier: Modifier, numero: String?) {
     val acento = MaterialTheme.colorScheme.primary
-    Box(modifier.clip(SuaveShape(18.dp)).background(Brush.linearGradient(listOf(acento, acento.copy(alpha = 0.55f), Color(0xFF1B1D22)))).padding(14.dp)) {
+    Box(modifier.clip(SuaveShape(20.dp)).background(Brush.linearGradient(listOf(acento, acento.copy(alpha = 0.55f), Color(0xFF1B1D22)))).padding(14.dp)) {
         Box(Modifier.size(30.dp, 22.dp).clip(SuaveShape(5.dp)).background(Color(0xFFE8C77A)))
         Text("TuLlave", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.align(Alignment.TopEnd))
         if (numero != null) Text(TuLlave.agrupar(numero), color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, letterSpacing = 1.sp, modifier = Modifier.align(Alignment.BottomStart))
@@ -203,7 +193,7 @@ private fun Resultado(t: TuLlave.Tarjeta, leidaA: String?, otraVez: () -> Unit) 
     Column {
         DibujoTarjeta(Modifier.fillMaxWidth().aspectRatio(1.586f), t.numero.ifBlank { null })
         Spacer(Modifier.height(22.dp))
-        Text("SALDO EN LA TARJETA", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp), color = LectorColors.Muted)
+        Text("SALDO EN LA TARJETA", style = LectorType.Eyebrow, color = LectorColors.Muted)
         Text(if (t.saldo < 0) "−${pesos(-t.saldo)}" else pesos(t.saldo), style = LectorType.Numero.copy(fontSize = 46.sp, lineHeight = 48.sp), color = if (t.saldo < 0) Color(0xFFE5484D) else LectorColors.Text)
         if (leidaA != null) Text("Leído a las $leidaA", style = LectorType.Label, color = LectorColors.Muted)
         Spacer(Modifier.height(12.dp))
@@ -232,10 +222,10 @@ private fun Resultado(t: TuLlave.Tarjeta, leidaA: String?, otraVez: () -> Unit) 
 
         if (t.numero.isNotBlank()) {
             Spacer(Modifier.height(20.dp))
-            Text("NÚMERO DE LA TARJETA", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp), color = LectorColors.Muted)
+            Text("NÚMERO DE LA TARJETA", style = LectorType.Eyebrow, color = LectorColors.Muted)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(TuLlave.agrupar(t.numero), style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp), color = LectorColors.Text, modifier = Modifier.weight(1f))
-                Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(LectorColors.PillFill).pressable {
+                Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(LectorColors.PillFill).pressable {
                     val cb = ctx.getSystemService(android.content.ClipboardManager::class.java)
                     cb?.setPrimaryClip(android.content.ClipData.newPlainText("TuLlave", t.numero.uppercase()))
                     Tacto.tic(); Avisos.mostrar("Número copiado")
@@ -246,7 +236,7 @@ private fun Resultado(t: TuLlave.Tarjeta, leidaA: String?, otraVez: () -> Unit) 
         BotonExpresivo("Leer otra vez", Icons.Rounded.Contactless, otraVez, Modifier.fillMaxWidth(), estilo = EstiloBoton.TONAL, alto = 50.dp)
 
         Spacer(Modifier.height(10.dp))
-        Text("ÚLTIMOS MOVIMIENTOS", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp), color = LectorColors.Muted, modifier = Modifier.padding(top = 14.dp))
+        Text("ÚLTIMOS MOVIMIENTOS", style = LectorType.Eyebrow, color = LectorColors.Muted, modifier = Modifier.padding(top = 14.dp))
         if (t.movimientos.isEmpty()) Text("La tarjeta no tiene movimientos guardados.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 6.dp))
         // Por mes, en el orden que los guarda la tarjeta (más nuevo primero); los sin fecha al final.
         val (conFecha, sinFecha) = t.movimientos.partition { it.fecha != null }
@@ -279,8 +269,8 @@ private fun CalculadoraRecarga(t: TuLlave.Tarjeta) {
     val alcanzan = (t.saldo / PASAJE_COP).coerceAtLeast(0)
     val falta = pasajes * PASAJE_COP - t.saldo
     val recarga = ((falta + 999) / 1000) * 1000
-    Column(Modifier.fillMaxWidth().clip(SuaveShape(22.dp)).background(LectorColors.Card).border(1.dp, LectorColors.GlassBorder, SuaveShape(22.dp)).padding(16.dp)) {
-        Text("¿CUÁNTO RECARGO?", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp), color = LectorColors.Muted)
+    Column(Modifier.fillMaxWidth().clip(SuaveShape(20.dp)).background(LectorColors.Card).border(1.dp, LectorColors.GlassBorder, SuaveShape(20.dp)).padding(16.dp)) {
+        Text("¿CUÁNTO RECARGO?", style = LectorType.Eyebrow, color = LectorColors.Muted)
         if (porDia != null) {
             val dias = if (porDia > 0) (alcanzan / porDia).toInt() else 0
             val hasta = hoy.plusDays(dias.toLong())
@@ -319,7 +309,7 @@ private fun CalculadoraRecarga(t: TuLlave.Tarjeta) {
 
 @Composable
 private fun Paso(signo: String, descripcion: String, onClick: () -> Unit) {
-    Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(LectorColors.PillFill).pressable { Tacto.tic(); onClick() }
+    Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(LectorColors.PillFill).pressable { Tacto.tic(); onClick() }
         .semantics { contentDescription = descripcion }, Alignment.Center) {
         Text(signo, style = LectorType.Hero, color = LectorColors.Text)
     }
@@ -336,7 +326,7 @@ private fun Nota(icono: androidx.compose.ui.graphics.vector.ImageVector, texto: 
 
 @Composable
 private fun Dato(titulo: String, valor: String, modifier: Modifier) {
-    Column(modifier.clip(SuaveShape(18.dp)).background(LectorColors.Card).padding(12.dp)) {
+    Column(modifier.clip(SuaveShape(20.dp)).background(LectorColors.Card).padding(12.dp)) {
         Text(valor, style = LectorType.Section.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text, maxLines = 1)
         Text(titulo, style = LectorType.Label, color = LectorColors.Muted, maxLines = 1)
     }

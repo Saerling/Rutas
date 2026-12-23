@@ -18,6 +18,9 @@ val IdsFxRutas = listOf("slidingnumber", "textshimmer", "pulsating", "noise", "d
 /** Bordes de luz que giran sin parar: contra «nada de brillos extra ni animaciones en bucle». Siguen en la biblioteca, apagados. */
 private val FxApagados = listOf("searchinput", "toast")
 
+/** Todos los que muestra la biblioteca. */
+val IdsCatalogoFx = IdsFxRutas + FxApagados
+
 /** La primera vez se encienden todos los efectos de Rutas; después manda lo que elija cada quien. */
 fun encenderFxIniciales(ctx: android.content.Context) {
     val p = ctx.getSharedPreferences("fx", android.content.Context.MODE_PRIVATE)

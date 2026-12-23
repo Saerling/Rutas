@@ -3,6 +3,7 @@ package co.saerling.rutas.fx
 // Pantalla "Biblioteca de animaciones y funciones" (Ajustes → Personalización)
 // y las vistas previas en vivo de cada componente.
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -45,15 +46,16 @@ fun BibliotecaFxPantalla(items: List<FxItem>, onBack: () -> Unit, modifier: Modi
     val acento = MaterialTheme.colorScheme.primary
     DisposableEffect(abierto) { Fx.enPrevia = abierto; onDispose { Fx.enPrevia = null } }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Text("‹", fontSize = 30.sp, color = MaterialTheme.colorScheme.onBackground) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            co.saerling.rutas.ui.rutas.Esfera(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", onBack)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Biblioteca de animaciones y funciones", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 2)
+                Text("Biblioteca de animaciones", style = co.saerling.rutas.ui.LectorType.Serif, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
                 Text("${Fx.count(items.map { it.id })} de ${items.size} activas", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground.copy(.6f))
             }
         }
-        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Buscar (p. ej. desenfoque, números, lápiz)") }, singleLine = true, shape = RoundedCornerShape(18.dp))
-        Text("Las de Rutas vienen encendidas; apágalas o prende otras a tu gusto. Toca un componente para verlo funcionando con las piezas de la app; el interruptor lo aplica en la app al momento.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground.copy(.6f))
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Buscar (p. ej. desenfoque, números, lápiz)") }, singleLine = true, shape = CircleShape)
+        Text("Casi todas las de Rutas vienen encendidas; apágalas o prende otras a tu gusto. Toca un componente para verlo funcionando con las piezas de la app; el interruptor lo aplica en la app al momento.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground.copy(.6f))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp)) {
             OrigenesFx.forEach { origen ->
                 val grupo = filtrados.filter { it.origen == origen }

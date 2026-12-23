@@ -453,7 +453,7 @@ fun EsperasActivas() {
                     Text(e.nombre, style = LectorType.Label, color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text(Vigia.faltan[e.clave]?.let { "Llega en $it min · avisamos a los ${e.antes}" } ?: "Consultando…", style = LectorType.Label, color = LectorColors.Muted)
                 }
-                Box(Modifier.size(36.dp).clip(SuaveShape(12.dp)).background(LectorColors.PillFill).pressable { Tacto.alternar(false); Vigia.quitar(ctx, e.clave); Avisos.mostrar("Ya no te avisamos del ${codigoVisible(e.codigo)}") }, Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(LectorColors.PillFill).pressable { Tacto.alternar(false); Vigia.quitar(ctx, e.clave); Avisos.mostrar("Ya no te avisamos del ${codigoVisible(e.codigo)}") }, Alignment.Center) {
                     Icon(Icons.Rounded.NotificationsOff, "Ya no me avises del ${codigoVisible(e.codigo)}", tint = LectorColors.Text, modifier = Modifier.size(18.dp))
                 }
             }
@@ -653,7 +653,7 @@ fun IrScreen(abrir: (Capa) -> Unit) {
                 Box(Modifier.padding(start = 40.dp, top = 4.dp, bottom = 4.dp).fillMaxWidth().height(1.dp).background(LectorColors.Linea))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { CampoRuta(Icons.Rounded.Place, "Hasta", hasta?.name ?: "Elige el destino", editando == "hasta") { editando = if (editando == "hasta") null else "hasta" } }
-                    if (hasta != null) Box(Modifier.size(40.dp).clip(SuaveShape(14.dp)).background(LectorColors.PillFill).pressable {
+                    if (hasta != null) Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(LectorColors.PillFill).pressable {
                         Tacto.tic(); val d = Planeador.desde; Planeador.desde = hasta
                         Planeador.hasta = d ?: Ubicacion.actual?.let { Place("yo", "Tu ubicación", null, "place", it.first, it.second) }
                     }, Alignment.Center) { Icon(Icons.Rounded.SwapVert, "Cambiar origen y destino", tint = LectorColors.Text) }
@@ -1187,7 +1187,7 @@ fun AjustesScreen(abrir: (Capa) -> Unit) {
         if (verApariencia) item("apariencia") {
             GrupoAjustes(listOf(
                 itemAjuste(Icons.Rounded.Palette, "Personalización", "Tema, acento, cristal, esquinas, animaciones y más") { abrir(Capa.Personalizacion) },
-                itemAjuste(Icons.Rounded.AutoAwesome, "Biblioteca de animaciones y funciones", "${co.saerling.rutas.fx.Fx.count(IdsFxRutas)} de ${IdsFxRutas.size} activas · Magic UI, NumberFlow, coss ui, Motion Primitives") { abrir(Capa.BibliotecaFx) },
+                itemAjuste(Icons.Rounded.AutoAwesome, "Biblioteca de animaciones y funciones", "${co.saerling.rutas.fx.Fx.count(IdsCatalogoFx)} de ${IdsCatalogoFx.size} activas · Magic UI, NumberFlow, coss ui, Motion Primitives") { abrir(Capa.BibliotecaFx) },
             ))
         }
         if (verOffline) item("m") { Seccion("Mapa sin conexión") }

@@ -11,11 +11,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
-// Shiori ya trae Inter: la misma familia que Mochy, cargada en co.saerling.rutas.ui.LectorFont
+// Rutas: Geist (LectorFont), con el peso y el interletrado de la filosofía de diseño para que se lea bien en pequeño.
 val InterFontFamily: FontFamily = co.saerling.rutas.ui.LectorFont
 
-private val GlobalFontWeight = FontWeight.SemiBold
-private val GlobalLetterSpacing = (-0.05).em
+private val GlobalFontWeight = FontWeight.Medium
+private val GlobalLetterSpacing = (-0.012).em
 
 val AppTypography = Typography(
     displayLarge = TextStyle(

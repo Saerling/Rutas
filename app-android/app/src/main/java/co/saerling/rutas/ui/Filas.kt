@@ -21,7 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.animation.animateColorAsState
@@ -109,7 +109,7 @@ fun rememberPliegue(scroll: ScrollState, entra: Dp = 24.dp, sale: Dp = 6.dp): St
 /** Botón atrás redondo gris de 40 dp: el de las subpáginas de ajustes de Mochy (ui/mochy/SubSettingsScaffold.kt). */
 @Composable
 fun BotonAtras(onBack: () -> Unit, modifier: Modifier = Modifier) {
-    co.saerling.rutas.ui.mochy.SubSettingsBackButton(onBack, modifier)
+    co.saerling.rutas.ui.rutas.Esfera(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", onBack, modifier)
 }
 
 /**

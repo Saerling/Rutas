@@ -187,8 +187,8 @@ private val EsquemaClaro = lightColorScheme(
     error = Color(0xFFD32F2F),
 )
 
-// Como Paradero: Geist en todo, semibold y con el interletrado un poco cerrado (-0.05 em).
-private fun TextStyle.mf(f: FontFamily) = copy(fontFamily = f, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.05).em)
+// Geist en todo, con peso medio y el interletrado apenas cerrado (igual que LectorType).
+private fun TextStyle.mf(f: FontFamily) = copy(fontFamily = f, fontWeight = FontWeight.Medium, letterSpacing = (-0.012).em)
 
 private fun Typography.conFuente(f: FontFamily) = copy(
     displayLarge = displayLarge.mf(f),

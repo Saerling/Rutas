@@ -29,6 +29,7 @@ fun ModeloScreen(onBack: (() -> Unit)?) {
     var intento by remember { mutableIntStateOf(0) }
     LaunchedEffect(intento) {
         while (true) {
+            co.saerling.rutas.data.Visible.esperar()
             runCatching { Api.modelo() }.onSuccess { dato = it; error = false }.onFailure { if (dato == null) error = true }
             delay(60_000)
         }
@@ -102,7 +103,7 @@ private fun EstadoGrande(d: EstadoModelo) {
         "esperando" -> Triple(Color(0xFFF2A33D), "Aprendiendo", "Ya está juntando historial. Se entrena cada hora y se empieza a usar apenas se equivoque menos que el horario.")
         else -> Triple(Color(0xFF8E8E93), "Juntando datos", "Todavía no hay historial: los minutos salen del horario oficial, como antes.")
     }
-    Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 6.dp), radio = 28.dp, color = LectorColors.CardHigh) {
+    Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 6.dp), radio = 20.dp, color = LectorColors.CardHigh) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(14.dp).clip(SuaveShape(7.dp)).background(color))
             Spacer(Modifier.width(10.dp))
@@ -114,8 +115,8 @@ private fun EstadoGrande(d: EstadoModelo) {
 
 @Composable
 private fun Cifra(titulo: String, valor: String, pie: String, modifier: Modifier, fuerte: Boolean = false) {
-    Column(modifier.clip(SuaveShape(18.dp)).background(if (fuerte) Color(0xFF34C759).copy(alpha = 0.14f) else LectorColors.PillFill).padding(12.dp)) {
-        Text(titulo.uppercase(), style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Muted)
+    Column(modifier.clip(SuaveShape(20.dp)).background(if (fuerte) Color(0xFF34C759).copy(alpha = 0.14f) else LectorColors.PillFill).padding(12.dp)) {
+        Text(titulo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted)
         Text(valor, style = LectorType.Hero.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text)
         Text(pie, style = LectorType.Label, color = LectorColors.Muted)
     }
