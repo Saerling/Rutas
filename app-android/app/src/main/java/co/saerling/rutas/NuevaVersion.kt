@@ -78,7 +78,7 @@ object NuevaVersion {
             val v = Version(
                 nombre = etiqueta.removePrefix("v"),
                 codigo = codigo,
-                notas = (if (o.isNull("body")) "" else o.optString("body")).trim(),
+                notas = (if (o.isNull("body")) "" else o.optString("body")).lines().filterNot { it.startsWith("Co-Authored-By", true) }.joinToString("\n").trim(),
                 apkUrl = apk.optString("browser_download_url"),
                 tamano = apk.optLong("size"),
                 apiUrl = apk.optString("url"),

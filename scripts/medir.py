@@ -33,22 +33,12 @@ def cpu_ms(p):
 
 
 def red_bytes(uid):
-    """Bytes bajados y subidos por la app desde que se instaló (contador de Android por aplicación)."""
-    t = sh("dumpsys netstats --poll detail")
-    total, dentro, contar, visto = 0, False, False, set()
-    for l in t.splitlines():
-        if re.match(r"^\s*UID stats", l, re.I):
-            dentro = True; continue
-        if dentro and re.match(r"^\s*(UID tag stats|Xt stats|Dev stats)", l, re.I):
-            dentro = False
-        if not dentro:
-            continue
-        if "ident=" in l:
-            contar = f"uid={uid} " in l and "tag=0x0" in l
-        elif contar:
-            m = re.search(r"rb=(\d+) rp=\d+ tb=(\d+)", l)
-            if m:
-                total += int(m[1]) + int(m[2])
+    """Bytes bajados y subidos por el teléfono (sin servicios de Google, casi todo es la app; adb no pasa por aquí)."""
+    total = 0
+    for l in sh("cat /proc/net/dev").splitlines():
+        m = re.match(r"\s*([\w.]+):\s*(.*)", l)
+        if m and m[1] != "lo" and not re.match(r"(sit|ip6|ip_vti|gre|erspan|dummy|ifb|hwsim)", m[1]):
+            n = m[2].split(); total += int(n[0]) + int(n[8])
     return total
 
 
@@ -107,7 +97,7 @@ m = {"apk_mb": round(os.path.getsize(apk) / 1e6, 2)}
 adb("root"); time.sleep(3); adb("wait-for-device")
 adb("uninstall", PKG)
 print(adb("install", "-g", apk))
-sh("settings put system screen_off_timeout 1800000; settings put secure location_mode 3; input keyevent 82")
+sh("settings put system screen_off_timeout 1800000; settings put secure location_mode 3; cmd location set-location-enabled true; input keyevent 82")
 for perm in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS", "ACTIVITY_RECOGNITION"):
     sh(f"pm grant {PKG} android.permission.{perm}")
 adb("emu", "geo", "fix", "-74.0790", "4.6370")

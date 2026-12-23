@@ -34,8 +34,10 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
         error = false
         // La primera consulta a veces no tiene velocidades aún (se miden entre dos reportes): se vuelve a pedir pronto.
         var espera = 8_000L
+        var medidas = System.currentTimeMillis()
         while (true) {
-            runCatching { Api.trafico() }.onSuccess { n -> val previo = dato; dato = if (n.cells.isNotEmpty() || previo == null || !n.feed.live) n else previo.copy(feed = n.feed); error = false }.onFailure { if (dato == null) error = true }
+            // Las últimas zonas medidas valen cinco minutos; después, si no hay nuevas, se dice que se está midiendo.
+            runCatching { Api.trafico() }.onSuccess { n -> val previo = dato; dato = if (n.cells.isNotEmpty() || previo == null || !n.feed.live || System.currentTimeMillis() - medidas > 5 * 60_000) n else previo.copy(feed = n.feed); if (n.cells.isNotEmpty()) medidas = System.currentTimeMillis(); error = false }.onFailure { if (dato == null) error = true }
             delay(if (dato?.cells.isNullOrEmpty()) espera.also { espera = 20_000L } else 30_000L)
         }
     }

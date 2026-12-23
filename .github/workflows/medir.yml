@@ -30,7 +30,8 @@ jobs:
           for v in antes despues; do
             # Hasta la 0.2.76 los procesadores iban en abiFilters; desde entonces, en -Pabis.
             sed -i -E 's/abiFilters \+= listOf\([^)]*\)/abiFilters += listOf("x86_64")/' $v/app-android/app/build.gradle.kts
-            (cd $v/app-android && gradle :app:assembleRelease -Pabis=x86_64 --no-daemon -q)
+            # Un número de versión alto: así la app no abre «Nueva versión disponible» encima de lo que se mide.
+            (cd $v/app-android && GITHUB_RUN_NUMBER=99999 gradle :app:assembleRelease -Pabis=x86_64 --no-daemon -q)
             cp $v/app-android/app/build/outputs/apk/release/app*-release.apk $v.apk
           done
           ls -l *.apk
@@ -43,8 +44,8 @@ jobs:
           SDK=$ANDROID_HOME; BIN=$SDK/cmdline-tools/latest/bin
           export ANDROID_AVD_HOME=$HOME/avd; mkdir -p $ANDROID_AVD_HOME
           (yes || true) | $BIN/sdkmanager --licenses >/dev/null 2>&1 || true
-          $BIN/sdkmanager --install "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" >/dev/null
-          echo no | $BIN/avdmanager create avd -n medir -k "system-images;android-34;google_apis;x86_64" -d pixel_6 --force
+          $BIN/sdkmanager --install "emulator" "platform-tools" "system-images;android-34;default;x86_64" >/dev/null
+          echo no | $BIN/avdmanager create avd -n medir -k "system-images;android-34;default;x86_64" -d pixel_6 --force
           printf 'hw.ramSize=4096\nhw.keyboard=yes\n' >> $ANDROID_AVD_HOME/medir.avd/config.ini
           nohup $SDK/emulator/emulator -avd medir -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -cores 4 > salida/emu.log 2>&1 &
           listo=no

@@ -27,6 +27,9 @@ jobs:
           mv app/build/outputs/apk/release/app-arm64-v8a-release.apk ../Rutas-0.2.${{ github.run_number }}.apk
           mv app/build/outputs/apk/release/app-armeabi-v7a-release.apk ../Rutas-32bits-0.2.${{ github.run_number }}.apk
           ls -l ../Rutas-*.apk
+      - name: Notas de la versión (el mensaje del commit, sin firmas; la app las muestra en «Nueva versión»)
+        env: { MSG: "${{ github.event.head_commit.message }}" }
+        run: printf '%s\n' "$MSG" | grep -viE '^(co-authored-by|claude-session|generated with)' > ../notas.md || true
       - uses: actions/upload-artifact@v4
         with: { name: Rutas-apk, path: "Rutas-*.apk", retention-days: 7 }
       - uses: softprops/action-gh-release@v2
@@ -34,7 +37,7 @@ jobs:
         with:
           tag_name: "v0.2.${{ github.run_number }}"
           name: "Rutas 0.2.${{ github.run_number }}"
-          body: ${{ github.event.head_commit.message }}
+          body_path: notas.md
           # GitHub lista los archivos por nombre y las versiones viejas de la app bajan el primer APK: el de 64 bits debe quedar
           # antes («Rutas-0…» va antes que «Rutas-32bits…»).
           files: "Rutas-0.2.${{ github.run_number }}.apk"

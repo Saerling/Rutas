@@ -200,7 +200,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
         mapa = { pedido ->
             // La posición exacta solo aquí: un fix nuevo recompone el mapa, no la pestaña.
             // Volver a donde estás deja de mirar la otra zona: los buses y el tráfico son otra vez los de aquí.
-            LaunchedEffect(pedido) { if (pedido > 0) { centroMapa = null; if (zona != null) { zona = null; cerca = null } } }
+            LaunchedEffect(pedido) { if (pedido > 0) { centroMapa = null; if (zona != null && punto != null) { zona = null; cerca = null; intento++ } } }
             val exacto = Ubicacion.actual?.takeIf { Ubicacion.enBogota(it.first, it.second) }
             Mapa(
                 Modifier.fillMaxSize(), principal = true, centro = base ?: Ubicacion.BOGOTA, zoom = if (base != null) 15.5 else 11.5,
@@ -310,7 +310,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                 }
             }
             if (zona != null) item("zona") {
-                Row(Modifier.padding(horizontal = Margen).padding(top = 12.dp).clip(SuaveShape(14.dp)).background(LectorColors.Card).pressable { zona = null; cerca = null }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = Margen).padding(top = 12.dp).clip(SuaveShape(14.dp)).background(LectorColors.Card).pressable { zona = null; cerca = null; intento++ }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.MyLocation, null, tint = LectorColors.Text, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Viendo otra zona · volver a donde estoy", style = LectorType.Label, color = LectorColors.Text)

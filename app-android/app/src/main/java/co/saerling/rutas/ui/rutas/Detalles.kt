@@ -93,20 +93,20 @@ private fun BotonEstrella(guardado: Boolean, onClick: () -> Unit) =
         tinte = if (guardado) MaterialTheme.colorScheme.primary else LectorColors.Text)
 
 /** Lo último que mostró cada página abierta hace poco. */
-private val ultimosVistos = android.util.LruCache<String, Any>(6)
+private val ultimosVistos = android.util.LruCache<String, Pair<Long, Any>>(6)
 
 /** Pide datos cada [cadaMs] mientras la pantalla está abierta; [intento] reinicia (botón Reintentar). */
 @Composable
-private fun <T : Any> rememberSondeo(clave: String, intento: Int, cadaMs: Long, cargar: suspend () -> T): Pair<T?, Boolean> {
+private fun <T : Any> rememberSondeo(clave: String, intento: Int, cadaMs: Long, vale: Long = 5 * 60_000L, cargar: suspend () -> T): Pair<T?, Boolean> {
     // Empieza con lo último que se vio (al volver de otra página no se pierde el lugar); su edad se dice en pantalla.
     @Suppress("UNCHECKED_CAST")
-    var dato by remember(clave) { mutableStateOf(ultimosVistos.get(clave) as T?) }
+    var dato by remember(clave) { mutableStateOf(ultimosVistos.get(clave)?.takeIf { System.currentTimeMillis() - it.first < vale }?.second as T?) }
     var error by remember(clave) { mutableStateOf(false) }
     LaunchedEffect(clave, intento) {
         error = false
         while (true) {
             co.saerling.rutas.data.Visible.esperar()
-            runCatching { cargar() }.onSuccess { dato = it; error = false; ultimosVistos.put(clave, it) }.onFailure { if (it is CancellationException) throw it; if (dato == null) error = true }
+            runCatching { cargar() }.onSuccess { dato = it; error = false; ultimosVistos.put(clave, System.currentTimeMillis() to it) }.onFailure { if (it is CancellationException) throw it; if (dato == null) error = true }
             // Sin nada que mostrar se vuelve a probar pronto, aunque el sondeo normal sea de minutos.
             delay(if (dato == null) minOf(cadaMs, 15_000L) else cadaMs)
         }
@@ -120,7 +120,7 @@ private fun <T : Any> rememberSondeo(clave: String, intento: Int, cadaMs: Long, 
 fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
     var intento by remember { mutableIntStateOf(0) }
     // Cada 15 s: los reportes de los buses llegan cada 15-20 s, más seguido no trae nada nuevo.
-    val (recibido, error) = rememberSondeo("paradero:$id", intento, 15_000) { Api.paradero(id) }
+    val (recibido, error) = rememberSondeo("paradero:$id", intento, 15_000, vale = Long.MAX_VALUE) { Api.paradero(id) }
     // Los minutos al día: sin red siguen bajando y los que ya habrían pasado se van.
     val det = recibido?.let { d -> if (d.feed.minutos <= 0) d else d.copy(arrivals = d.arrivals.alDia(d.feed)) }
     // Rutas elegidas en el filtro; vacío es todas. Una ruta que deja de pasar se suelta sola (Paradero #512 y #407).
@@ -321,7 +321,7 @@ fun RutaScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
     var intento by remember { mutableIntStateOf(0) }
     // La ruta completa (trazado, paradas y salidas: lo pesado) se trae una vez y se renueva cada 10 minutos; cada 15 s
     // solo lo que cambia (buses, avisos y si hay datos en vivo), que pesa una fracción.
-    val (base, error) = rememberSondeo("ruta:$id", intento, 10 * 60_000) { Api.ruta(id) }
+    val (base, error) = rememberSondeo("ruta:$id", intento, 10 * 60_000, vale = Long.MAX_VALUE) { Api.ruta(id) }
     var vivo by remember(id) { mutableStateOf<co.saerling.rutas.data.RutaViva?>(null) }
     LaunchedEffect(id, base != null) {
         if (base == null) return@LaunchedEffect
