@@ -92,16 +92,21 @@ private fun BotonEstrella(guardado: Boolean, onClick: () -> Unit) =
     Esfera(if (guardado) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (guardado) "Quitar de guardados" else "Guardar", { Tacto.alternar(!guardado); onClick() },
         tinte = if (guardado) MaterialTheme.colorScheme.primary else LectorColors.Text)
 
+/** Lo último que mostró cada página abierta hace poco. */
+private val ultimosVistos = android.util.LruCache<String, Any>(6)
+
 /** Pide datos cada [cadaMs] mientras la pantalla está abierta; [intento] reinicia (botón Reintentar). */
 @Composable
-private fun <T> rememberSondeo(clave: Any, intento: Int, cadaMs: Long, cargar: suspend () -> T): Pair<T?, Boolean> {
-    var dato by remember(clave) { mutableStateOf<T?>(null) }
+private fun <T : Any> rememberSondeo(clave: String, intento: Int, cadaMs: Long, cargar: suspend () -> T): Pair<T?, Boolean> {
+    // Empieza con lo último que se vio (al volver de otra página no se pierde el lugar); su edad se dice en pantalla.
+    @Suppress("UNCHECKED_CAST")
+    var dato by remember(clave) { mutableStateOf(ultimosVistos.get(clave) as T?) }
     var error by remember(clave) { mutableStateOf(false) }
     LaunchedEffect(clave, intento) {
         error = false
         while (true) {
             co.saerling.rutas.data.Visible.esperar()
-            runCatching { cargar() }.onSuccess { dato = it; error = false }.onFailure { if (it is CancellationException) throw it; if (dato == null) error = true }
+            runCatching { cargar() }.onSuccess { dato = it; error = false; ultimosVistos.put(clave, it) }.onFailure { if (it is CancellationException) throw it; if (dato == null) error = true }
             // Sin nada que mostrar se vuelve a probar pronto, aunque el sondeo normal sea de minutos.
             delay(if (dato == null) minOf(cadaMs, 15_000L) else cadaMs)
         }
@@ -115,7 +120,7 @@ private fun <T> rememberSondeo(clave: Any, intento: Int, cadaMs: Long, cargar: s
 fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
     var intento by remember { mutableIntStateOf(0) }
     // Cada 15 s: los reportes de los buses llegan cada 15-20 s, más seguido no trae nada nuevo.
-    val (recibido, error) = rememberSondeo(id, intento, 15_000) { Api.paradero(id) }
+    val (recibido, error) = rememberSondeo("paradero:$id", intento, 15_000) { Api.paradero(id) }
     // Los minutos al día: sin red siguen bajando y los que ya habrían pasado se van.
     val det = recibido?.let { d -> if (d.feed.minutos <= 0) d else d.copy(arrivals = d.arrivals.alDia(d.feed)) }
     // Rutas elegidas en el filtro; vacío es todas. Una ruta que deja de pasar se suelta sola (Paradero #512 y #407).
@@ -144,7 +149,7 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                 yo = Ubicacion.actual, encuadrar = listOfNotNull(s?.let { it.lat to it.lon }),
                 alTocarBus = { tocado = it; Tacto.tic() },
                 resaltado = tocado,
-                seguir = null, seguirId = if (siguiendo) bus?.id else null,
+                seguir = null, seguirId = if (siguiendo) bus?.id else null, alSoltar = { siguiendo = false },
                 pedido = pedido, centrarEn = Ubicacion.actual,
             )
         },
@@ -181,7 +186,7 @@ fun ParaderoScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                     }
                     val lista = det.arrivals.filter { muestra(it.code) }
                     val primero = lista.firstOrNull()
-                    if (primero == null) item("nada") { Vacio("Sin buses próximos", "Puede que ya no pasen rutas a esta hora.") }
+                    if (primero == null) item("nada") { if (det.feed.viejo) Vacio("Los datos ya vencieron", "Se actualizan apenas haya conexión.") else Vacio("Sin buses próximos", "Puede que ya no pasen rutas a esta hora.") }
                     else item("proximo") {
                         val viene = vienen.firstOrNull { b -> b.code == primero.code && !b.nextStop.isNullOrBlank() && b.nextStop != det.stop.name }
                         // A qué distancia viene y a qué velocidad, si su posición está en vivo.
@@ -316,7 +321,7 @@ fun RutaScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
     var intento by remember { mutableIntStateOf(0) }
     // La ruta completa (trazado, paradas y salidas: lo pesado) se trae una vez y se renueva cada 10 minutos; cada 15 s
     // solo lo que cambia (buses, avisos y si hay datos en vivo), que pesa una fracción.
-    val (base, error) = rememberSondeo(id, intento, 10 * 60_000) { Api.ruta(id) }
+    val (base, error) = rememberSondeo("ruta:$id", intento, 10 * 60_000) { Api.ruta(id) }
     var vivo by remember(id) { mutableStateOf<co.saerling.rutas.data.RutaViva?>(null) }
     LaunchedEffect(id, base != null) {
         if (base == null) return@LaunchedEffect
@@ -359,7 +364,7 @@ fun RutaScreen(id: String, abrir: (Capa) -> Unit, onBack: () -> Unit) {
                 alTocarPunto = { abrir(Capa.Paradero(it)) },
                 alTocarBus = { tocado = it; Tacto.tic() },
                 resaltado = tocado,
-                seguir = null, seguirId = if (siguiendo) bus?.id else null,
+                seguir = null, seguirId = if (siguiendo) bus?.id else null, alSoltar = { siguiendo = false },
                 pedido = pedido, centrarEn = Ubicacion.actual,
             )
         },
@@ -565,6 +570,7 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit, alVerOtras: (() -> Unit)? = n
     // Los buses en vivo de TODOS los tramos en bus del viaje (alimentador, troncal, zonal…), no solo del próximo:
     // cada tramo se busca cerca de donde se toma (o de donde vas, si ya vas en él) y se filtra por su ruta.
     var porTramo by remember { mutableStateOf<Map<Int, List<Bus>>>(emptyMap()) }
+    val exitoTramo = remember { java.util.concurrent.ConcurrentHashMap<Int, Long>() }
     LaunchedEffect(it.id) {
         val tramosBus = it.legs.withIndex().filter { (_, l) -> l.mode == "transit" }
         while (true) {
@@ -588,10 +594,11 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit, alVerOtras: (() -> Unit)? = n
                         // El tramo donde subes mira más lejos (un bus a 3-4 km son 8-10 min); los demás, cerca.
                         val radio = if (i == tramos.first().index) 4000 else if (l.system == "troncal" || l.system == "dual") 3500 else 2500
                         i to (runCatching { Api.vehiculos(centro.first, centro.second, radio, listOf(codigoVisible(l.code, l.headsign))) }.getOrNull()
-                            ?.let { r -> if (!r.feed.enVivo) emptyList() else r.buses.filter { b -> MisRutas.fichas(b.code.orEmpty()).any { f -> f in mios } }
+                            ?.let { r -> if (!r.feed.enVivo) emptyList<Bus>() else r.buses.filter { b -> MisRutas.fichas(b.code.orEmpty()).any { f -> f in mios } }
                                 // Primero los que vienen hacia tu parada (no los que ya pasaron o van al otro lado).
-                                .sortedWith(compareBy<Bus>({ b -> busQueViene(l, listOf(b))?.second ?: Int.MAX_VALUE }, { b -> metrosEntre(centro, b.lat to b.lon) })).take(8) }
-                            ?: antes[i].orEmpty())
+                                .sortedWith(compareBy<Bus>({ b -> busQueViene(l, listOf(b))?.second ?: Int.MAX_VALUE }, { b -> metrosEntre(centro, b.lat to b.lon) })).take(8).also { exitoTramo[i] = System.currentTimeMillis() } }
+                            // Sin red se quedan los que había, pero no más de tres minutos: después ya no están ahí.
+                            ?: antes[i].orEmpty().takeIf { System.currentTimeMillis() - (exitoTramo[i] ?: 0L) < 180_000 }.orEmpty())
                     }
                 }.awaitAll().toMap()
             }
@@ -1496,12 +1503,12 @@ private fun Frescura(feed: Feed) {
     val desde = runCatching { java.time.Instant.parse(feed.asOf).toEpochMilli() }.getOrNull()
     val min = desde?.let { ((co.saerling.rutas.data.Reloj.ahora - it) / 60_000).coerceAtLeast(0) }
         // Sin datos en vivo y con «ahora» de fecha, el servidor nunca tuvo un dato: no hay un «último dato» que citar.
-        ?.takeIf { feed.live || it >= 2 }
+        ?.takeIf { feed.live || it >= 5 }
     val edad = when { min == null -> null; min < 1 -> "hace un momento"; min < 60 -> "hace $min min"; else -> "a las ${hora(feed.asOf)}" }
     Row(Modifier.padding(horizontal = Margen, vertical = 10.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
         if (feed.enVivo) { PuntoVivo(7.dp); Spacer(Modifier.width(6.dp)) }
         Text(
-            if (feed.viejo) "Sin conexión · último dato hace ${feed.minutos} min" else if (feed.live) "En vivo${edad?.let { " · actualizado $it" } ?: ""}" else "Según horario · TransMilenio no está publicando en vivo${edad?.let { " (último dato $it)" } ?: ""}",
+            if (feed.viejo) "Último dato, hace ${feed.minutos} min" else if (feed.live) "En vivo${edad?.let { " · actualizado $it" } ?: ""}" else "Según horario · TransMilenio no está publicando en vivo${edad?.let { " (último dato $it)" } ?: ""}",
             style = LectorType.Label, color = if (feed.enVivo) LectorColors.Text else LectorColors.Muted,
         )
     }

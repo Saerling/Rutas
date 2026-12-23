@@ -102,8 +102,10 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
     // Cada página recuerda su mapa abierto y dónde ibas mientras otra la tapa; al cerrarla se olvida.
     val estadosCapas = rememberSaveableStateHolder()
     val conEstado = remember { mutableSetOf<String>() }
+    // Si Android cerró la app, las páginas no se restauran: lo que recordaban tampoco debe volver.
+    val sesion = remember { System.nanoTime().toString(36) }
     LaunchedEffect(pila.toList()) {
-        val hoy = pila.map { it.clave }
+        val hoy = pila.map { sesion + it.clave }
         (conEstado - hoy.toSet()).forEach { estadosCapas.removeState(it) }
         conEstado.clear(); conEstado.addAll(hoy)
     }
@@ -164,7 +166,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
             },
         ) { c ->
             Box(Modifier.fillMaxSize().gestoAtras(c != null && c == capa)) {
-                if (c != null) estadosCapas.SaveableStateProvider(remember(c) { c.clave }) { when (c) {
+                if (c != null) estadosCapas.SaveableStateProvider(remember(c) { sesion + c.clave }) { when (c) {
                     is Capa.Paradero -> ParaderoScreen(c.id, abrir, volver)
                     is Capa.Ruta -> RutaScreen(c.id, abrir, volver)
                     is Capa.Viaje -> ViajeScreen(c.it, volver) { verOtrasSalidas(c.it); pila.clear(); pestana = Pestana.Ir }

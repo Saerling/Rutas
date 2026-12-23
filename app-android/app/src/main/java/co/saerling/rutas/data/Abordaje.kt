@@ -80,7 +80,7 @@ object Abordaje {
         if (!activo) return
         val ahora = System.currentTimeMillis()
         // La app estuvo guardada un rato: lo que creía saber del bus ya no vale.
-        if (muestras.isNotEmpty() && ahora - muestras.last().t > 180_000) { muestras.clear(); quietoDesde = 0L; if (estado != Estado.QUIETO) olvidar() }
+        if (muestras.isNotEmpty() && ahora - muestras.last().t > 180_000 && Visible.ocultada > muestras.last().t) { muestras.clear(); quietoDesde = 0L; if (estado != Estado.QUIETO) olvidar() }
         muestras.addLast(Muestra(ahora, loc.latitude, loc.longitude, if (loc.hasSpeed()) loc.speed else -1f))
         while (muestras.isNotEmpty() && ahora - muestras.first().t > 120_000) muestras.removeFirst()
         // Con un viaje guiado (incluso tras «Llegaste», hasta tocar «Listo») la tarjeta no se muestra: no se consulta.

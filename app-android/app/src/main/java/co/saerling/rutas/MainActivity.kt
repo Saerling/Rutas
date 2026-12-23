@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); co.saerling.rutas.data.Visible.en.value = true }
-    override fun onStop() { co.saerling.rutas.data.Visible.en.value = false; super.onStop() }
+    override fun onStop() { co.saerling.rutas.data.Visible.ocultada = System.currentTimeMillis(); co.saerling.rutas.data.Visible.en.value = false; super.onStop() }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)

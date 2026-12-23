@@ -35,7 +35,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
         // La primera consulta a veces no tiene velocidades aún (se miden entre dos reportes): se vuelve a pedir pronto.
         var espera = 8_000L
         while (true) {
-            runCatching { Api.trafico() }.onSuccess { n -> if (n.cells.isNotEmpty() || dato == null || !n.feed.live) dato = n; error = false }.onFailure { if (dato == null) error = true }
+            runCatching { Api.trafico() }.onSuccess { n -> val previo = dato; dato = if (n.cells.isNotEmpty() || previo == null || !n.feed.live) n else previo.copy(feed = n.feed); error = false }.onFailure { if (dato == null) error = true }
             delay(if (dato?.cells.isNullOrEmpty()) espera.also { espera = 20_000L } else 30_000L)
         }
     }
@@ -43,7 +43,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { runCatching { Api.novedades().alerts }.onSuccess { novedades = it }; delay(120_000) } }
     var foco by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var incid by remember { mutableStateOf<Incidentes?>(null) }
-    LaunchedEffect(Unit) { while (true) { runCatching { Api.incidentes() }.onSuccess { incid = it }; delay(10 * 60_000) } }
+    LaunchedEffect(Unit) { while (true) { runCatching { Api.incidentes() }.onSuccess { incid = it }; delay(if (incid == null) 15_000 else 10 * 60_000) } }
     val tomtom = incid?.source != null
 
     var vez by remember { mutableIntStateOf(0) }
@@ -74,7 +74,8 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
             when {
                 error && d == null -> item("e") { Vacio("No pudimos medir el tráfico", "Revisa tu conexión.", "Reintentar") { intento++ } }
                 d == null -> item("c") { CargandoFilas(3) }
-                !d.feed.enVivo -> item("nv") { Vacio("Sin datos en vivo ahora", "TransMilenio no está publicando la posición de los buses.") }
+                d.feed.viejo -> item("viejo") { Vacio("Los datos ya vencieron", "Se actualizan apenas haya conexión.") }
+                !d.feed.live -> item("nv") { Vacio("Sin datos en vivo ahora", "TransMilenio no está publicando la posición de los buses.") }
                 d.cells.isEmpty() -> item("mid") { Vacio("Midiendo…", "Comparamos dos reportes seguidos de cada bus; en unos segundos aparece.") }
                 else -> {
                     val lentas = d.cells.filter { it.level == "lento" }.sortedBy { it.kmh }

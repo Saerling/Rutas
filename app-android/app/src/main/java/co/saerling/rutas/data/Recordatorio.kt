@@ -40,7 +40,7 @@ class Recordatorio : BroadcastReceiver() {
 
         /** Carga los avisos guardados (los que ya sonaron se descartan). Se puede llamar varias veces. */
         @Synchronized
-        fun iniciar(c: Context, reinicio: Boolean = false) {
+        fun iniciar(c: Context) {
             if (prefs != null) return
             val p = c.applicationContext.getSharedPreferences("recordatorios", Context.MODE_PRIVATE)
             prefs = p
@@ -52,11 +52,13 @@ class Recordatorio : BroadcastReceiver() {
                 if (a <= 0 || b <= a) continue
                 val id = e.substring(a + 1, b).toIntOrNull() ?: continue
                 val cuando = e.substring(b + 1).toLongOrNull() ?: continue
-                if (reinicio && cuando > ahora) poner(c, id, cuando, textos[e.substring(0, a)].orEmpty(), e.substring(0, a))
-                // Tras reiniciar el teléfono o forzar el cierre, la alarma ya no existe: no se muestra como puesta.
+                if (cuando <= ahora) continue
+                val clave = e.substring(0, a)
+                // Tras reiniciar el teléfono o forzar el cierre, la alarma ya no existe: se vuelve a poner.
                 val viva = android.app.PendingIntent.getBroadcast(c, id, Intent(c, Recordatorio::class.java),
                     android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE) != null
-                if (cuando > ahora && viva) programados[e.substring(0, a)] = id to cuando
+                if (!viva) poner(c, id, cuando, textos[clave] ?: "Sal ahora para alcanzar tu bus.", clave)
+                programados[clave] = id to cuando
             }
             if (programados.size != p.getStringSet("v1", emptySet()).orEmpty().size) guardar()
         }
@@ -103,5 +105,5 @@ class Recordatorio : BroadcastReceiver() {
 
 /** Al encender el teléfono, las alarmas se pierden: se vuelven a poner los avisos de salida que falten. */
 class ReinicioAvisos : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { if (i.action == Intent.ACTION_BOOT_COMPLETED) Recordatorio.iniciar(c, reinicio = true) }
+    override fun onReceive(c: Context, i: Intent) { if (i.action == Intent.ACTION_BOOT_COMPLETED) Recordatorio.iniciar(c) }
 }

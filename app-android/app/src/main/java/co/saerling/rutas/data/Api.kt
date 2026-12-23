@@ -23,6 +23,8 @@ class ApiError(val codigo: String, mensaje: String) : Exception(mensaje)
  * consultan dentro de [EnFondo] y no esperan.
  */
 object Visible {
+    /** Cuándo dejó de verse la app por última vez. */
+    @Volatile var ocultada = 0L
     val en = kotlinx.coroutines.flow.MutableStateFlow(true)
     /** Espera a que la app vuelva a verse: con la app en segundo plano no se consulta nada para la pantalla. */
     suspend fun esperar() { if (!en.value) en.first { it } }

@@ -122,6 +122,8 @@ fun Mapa(
     lineasBuses: List<List<List<Double>>>? = null,
     /** El bus que sigues: la cámara va con el bus dibujado (no con su reporte, que llega 1-2 min atrasado). */
     seguirId: String? = null,
+    /** Arrastraste el mapa o volviste a tu ubicación: quien sigue un bus deja de hacerlo. */
+    alSoltar: (() -> Unit)? = null,
 ) {
     val entorno = LocalEntornoMapa.current
     if (ModoPrueba.activo) { MapaFalso(modifier, puntos, tramos, buses, entorno); return }
@@ -136,6 +138,7 @@ fun Mapa(
     val texto = if (TemaActual.oscuro) Color.White else Color(0xFF111114)
     val movidoPorUsuario = remember { booleanArrayOf(false) }
     val alMoverActual = rememberUpdatedState(alMover)
+    val alSoltarActual = rememberUpdatedState(alSoltar)
     val alTocarActual = rememberUpdatedState(alTocarPunto)
     val alTocarBusActual = rememberUpdatedState(alTocarBus)
     val flujoActual = rememberUpdatedState(flujo)
@@ -162,6 +165,12 @@ fun Mapa(
                 m.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder().target(LatLng(centro.first, centro.second)).zoom(zoom).build()
                 // Escuchas una sola vez por mapa (no en cada cambio de estilo), con la acción más reciente.
                 m.addOnCameraMoveStartedListener { razon -> if (razon == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movidoPorUsuario[0] = true }
+                // Solo arrastrar; acercar o alejar con dos dedos no suelta el bus.
+                m.addOnMoveListener(object : MapLibreMap.OnMoveListener {
+                    override fun onMoveBegin(d: org.maplibre.android.gestures.MoveGestureDetector) { if (d.pointersCount < 2) alSoltarActual.value?.invoke() }
+                    override fun onMove(d: org.maplibre.android.gestures.MoveGestureDetector) = Unit
+                    override fun onMoveEnd(d: org.maplibre.android.gestures.MoveGestureDetector) = Unit
+                })
                 m.addOnCameraIdleListener {
                     if (movidoPorUsuario[0]) { movidoPorUsuario[0] = false; m.cameraPosition.target?.let { t -> alMoverActual.value?.invoke(t.latitude to t.longitude) } }
                 }
@@ -518,6 +527,7 @@ fun Mapa(
         m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.first, p.second), maxOf(m.cameraPosition.zoom, 15.5)), 900)
     }
     LaunchedEffect(pedido) {
+        if (pedido > 0) alSoltarActual.value?.invoke()
         val m = mapa ?: return@LaunchedEffect
         val c = centrarEn ?: return@LaunchedEffect
         if (pedido > 0) m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(c.first, c.second), 16.0), 600)
