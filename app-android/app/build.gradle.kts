@@ -17,10 +17,14 @@ android {
         // Sigue la numeración de las compilaciones de GitHub, así cada versión nueva se instala encima de la anterior.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4
         versionName = "0.2.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
-        // Solo los procesadores de los celulares Android reales: el APK pesa la mitad.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "API", "\"https://rutas-acme-44c2.vercel.app\"")
     }
+
+    // Un APK por procesador: el de 64 bits (casi todos los celulares) ya no carga con las bibliotecas del de 32. Para
+    // medir en el emulador se compila con -Pabis=x86_64.
+    splits { abi { isEnable = true; reset(); include(*((findProperty("abis") as String?) ?: "arm64-v8a,armeabi-v7a").split(",").toTypedArray()); isUniversalApk = false } }
+    // La app solo está en español: sin los textos de las bibliotecas en otros 80 idiomas.
+    androidResources { localeFilters += listOf("es") }
 
     signingConfigs {
         // La misma llave de las versiones anteriores: Android instala la nueva encima sin borrar nada.

@@ -44,6 +44,12 @@ class CapturasTest {
                 ruta.startsWith("/api/nearby") -> dato("nearby")
                 ruta.startsWith("/api/search") -> dato("search")
                 ruta.startsWith("/api/health") -> dato("health")
+                // La consulta liviana de varios paraderos: las mismas llegadas para cada uno.
+                ruta.startsWith("/api/stops?ids=") -> {
+                    val ids = java.net.URLDecoder.decode(ruta.substringAfter("ids=").substringBefore("&"), "UTF-8").split(",")
+                    val d = Json.parseToJsonElement(dato("stop")) as kotlinx.serialization.json.JsonObject
+                    """{"feed":${d["feed"]},"stops":[${ids.joinToString(",") { """{"id":"$it","arrivals":${d["arrivals"]}}""" }}]}"""
+                }
                 ruta.startsWith("/api/stops") -> dato("stop")
                 ruta.startsWith("/api/routes") -> dato("route")
                 ruta.startsWith("/api/plan") -> dato("plan")
@@ -57,12 +63,13 @@ class CapturasTest {
         }
     }
 
-    private fun capturar(nombre: String, oscuro: Boolean = true, contenido: @Composable () -> Unit) {
+    private fun capturar(nombre: String, oscuro: Boolean = true, nord: Boolean = false, mapa: Boolean = false, contenido: @Composable () -> Unit) {
         preparar()
-        TemaActual.oscuro = oscuro; TemaActual.puro = true
+        ModoPrueba.mapaAbierto = mapa
+        TemaActual.oscuro = oscuro; TemaActual.puro = !nord; TemaActual.nord = nord
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            LectorTheme(acento = colorDePaleta(Paletas.porDefecto.nombre, oscuro), oscuro = oscuro, puro = true) {
+            LectorTheme(acento = colorDePaleta(Paletas.porDefecto.nombre, oscuro), oscuro = oscuro, puro = !nord, nord = nord) {
                 Box(Modifier.fillMaxSize().background(LectorColors.Bg)) { contenido() }
             }
         }
@@ -86,6 +93,12 @@ class CapturasTest {
         Planeador.claveRes = "x|y"
         capturar("02-ir") { RutasApp(almacen, Pestana.Ir) }
     }
+    // Páginas enteras (pantalla larga) y el mapa abierto, para revisar todo lo que queda bajo el pliegue.
+    @Config(qualifiers = "w411dp-h2400dp-xhdpi") @Test fun cercaLarga() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("20-cerca-larga", oscuro = false) { RutasApp(almacen) } }
+    @Config(qualifiers = "w411dp-h2400dp-xhdpi") @Test fun rutaLarga() = capturar("21-ruta-larga", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Ruta("x")) }
+    @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun paraderoLargo() = capturar("22-paradero-largo", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Paradero("x")) }
+    @Test fun cercaMapa() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("23-cerca-mapa", oscuro = false, mapa = true) { RutasApp(almacen) } }
+    @Test fun rutaNord() = capturar("24-ruta-nord", nord = true) { RutasApp(almacen, capaInicial = Capa.Ruta("x")) }
     @Test fun buscar() = capturar("03-buscar") { RutasApp(almacen, Pestana.Buscar) }
     @Test fun ajustes() = capturar("04-ajustes") { RutasApp(almacen, Pestana.Ajustes) }
     @Test fun paradero() = capturar("05-paradero") { RutasApp(almacen, capaInicial = Capa.Paradero("x")) }

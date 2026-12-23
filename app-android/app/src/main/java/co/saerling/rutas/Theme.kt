@@ -21,13 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import java.io.File
 import android.graphics.Color as ColorAndroid
 
-val Inter = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal),
-    Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold),
-    Font(R.font.inter_bold, FontWeight.Bold),
-)
-
 /** Geist, la letra de Paradero (Croma): títulos apretados y texto claro. */
 val Geist = FontFamily(
     Font(R.font.geist_regular, FontWeight.Normal),
@@ -45,8 +38,8 @@ val InstrumentSerif = FontFamily(
     Font(R.font.instrument_serif_italic, FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Italic),
 )
 
-// Una paleta es, en el fondo, un color de acento. El fondo sigue siendo negro puro.
-// La primera, «Musicfy», es monocroma (gris claro sobre negro), como musicfy: es la de por defecto.
+// Una paleta es un color de acento. La primera, «Rutas», es la luz propia de la app (filosofía de diseño): la de por
+// defecto. «Mochy» es la monocroma de antes; quien ya había elegido una, la conserva.
 data class Paleta(val nombre: String, val color: Color)
 
 object Paletas {
@@ -56,6 +49,7 @@ object Paletas {
     const val MONO = "Mochy"
 
     val fijas = listOf(
+        Paleta("Rutas", Color(0xFFEE4A1A)),
         Paleta(MONO, Color(0xFFE0E0E0)),
         Paleta("Rojo", Color(0xFFFA233B)),
         Paleta("Naranja", Color(0xFFFF8A3D)),
@@ -78,63 +72,13 @@ fun colorDePaleta(nombre: String, oscuro: Boolean = true): Color {
         return if (oscuro) dynamicDarkColorScheme(ctx).primary else androidx.compose.material3.dynamicLightColorScheme(ctx).primary
     }
     // El gris claro de «Musicfy» no se vería sobre fondo claro: ahí es casi negro.
-    if ((nombre == Paletas.MONO || Paletas.fijas.none { it.nombre == nombre }) && !oscuro) return Color(0xFF1C1C1E)
+    if (nombre == Paletas.MONO && !oscuro) return Color(0xFF1C1C1E)
     return (Paletas.fijas.firstOrNull { it.nombre == nombre } ?: Paletas.porDefecto).color
 }
 
 // Negro o blanco, según cuál se lea mejor encima del color dado.
 fun textoSobre(color: Color): Color =
     if (color.luminance() > 0.5f) Color.Black else Color.White
-
-// Saca el color dominante de una portada.
-object ColorPortada {
-    fun de(archivo: File): Color? {
-        if (!archivo.exists()) return null
-        // Solo hacen falta 24×24 px: se decodifica reducida (se llama desde la composición, en el hilo principal).
-        val medidas = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(archivo.path, medidas)
-        var muestra = 1
-        while (minOf(medidas.outWidth, medidas.outHeight) / (muestra * 2) >= 48) muestra *= 2
-        val original = BitmapFactory.decodeFile(archivo.path, BitmapFactory.Options().apply { inSampleSize = muestra }) ?: return null
-        val chico = Bitmap.createScaledBitmap(original, 24, 24, true)
-        if (chico !== original) original.recycle()
-
-        // Agrupa los píxeles por tono (12 grupos de 30°) y da más peso a los vivos y claros.
-        val hsv = FloatArray(3)
-        val peso = FloatArray(12)
-        val rojo = FloatArray(12)
-        val verde = FloatArray(12)
-        val azul = FloatArray(12)
-        for (y in 0 until chico.height) {
-            for (x in 0 until chico.width) {
-                val pixel = chico.getPixel(x, y)
-                ColorAndroid.colorToHSV(pixel, hsv)
-                if (hsv[1] < 0.25f || hsv[2] < 0.25f) continue // descarta grises y oscuros
-                val w = hsv[1] * hsv[2]
-                val grupo = (hsv[0] / 30f).toInt().coerceIn(0, 11)
-                peso[grupo] += w
-                rojo[grupo] += ColorAndroid.red(pixel) * w
-                verde[grupo] += ColorAndroid.green(pixel) * w
-                azul[grupo] += ColorAndroid.blue(pixel) * w
-            }
-        }
-
-        val mejor = peso.indices.maxByOrNull { peso[it] } ?: return null
-        if (peso[mejor] < 1f) return null // portada casi en blanco y negro
-
-        val resultado = FloatArray(3)
-        ColorAndroid.RGBToHSV(
-            (rojo[mejor] / peso[mejor]).toInt(),
-            (verde[mejor] / peso[mejor]).toInt(),
-            (azul[mejor] / peso[mejor]).toInt(),
-            resultado,
-        )
-        // Lo avivamos un poco para que destaque sobre el fondo negro.
-        resultado[1] = resultado[1].coerceIn(0.55f, 0.95f)
-        resultado[2] = maxOf(resultado[2], 0.85f)
-        return Color(ColorAndroid.HSVToColor(resultado))
-    }
-}
 
 // Paleta de Mochy (ui/theme/Theme.kt de Mochy Music): monocroma, sin color dinámico de Material You. Mochy deja
 // sin fijar los surfaceContainer*, outline, tertiary… y ahí Material pone sus grises violáceos; aquí van neutros.
@@ -192,6 +136,26 @@ private val EsquemaOscuro = EsquemaPuro.copy(
     outlineVariant = Color(0xFF24242A),
 )
 
+// Nord (nordtheme.com): el tema opcional, azul pizarra con texto de nieve.
+private val EsquemaNord = EsquemaPuro.copy(
+    background = Color(0xFF2E3440),
+    onBackground = Color(0xFFECEFF4),
+    surface = Color(0xFF2E3440),
+    onSurface = Color(0xFFECEFF4),
+    surfaceTint = Color(0xFF2E3440),
+    surfaceBright = Color(0xFF4C566A),
+    surfaceDim = Color(0xFF2E3440),
+    surfaceContainerLowest = Color(0xFF2E3440),
+    surfaceContainerLow = Color(0xFF353C4A),
+    surfaceContainer = Color(0xFF3B4252),
+    surfaceContainerHigh = Color(0xFF434C5E),
+    surfaceContainerHighest = Color(0xFF4C566A),
+    surfaceVariant = Color(0xFF3B4252),
+    onSurfaceVariant = Color(0xFFB9C2D3),
+    outline = Color(0xFF616E88),
+    outlineVariant = Color(0xFF434C5E),
+)
+
 // Claro de Mochy (negro sobre blanco), con los grises de Shiori.
 private val EsquemaClaro = lightColorScheme(
     primary = Color.Black,
@@ -204,9 +168,9 @@ private val EsquemaClaro = lightColorScheme(
     onSecondaryContainer = Color.Black,
     tertiary = Color(0xFF333333),
     onTertiary = Color.White,
-    background = Color(0xFFF5F1E8),
+    background = Color(0xFFF4F2EC),
     onBackground = Color(0xFF17150F),
-    surface = Color(0xFFF5F1E8),
+    surface = Color(0xFFF4F2EC),
     onSurface = Color(0xFF17150F),
     surfaceVariant = Color(0xFFEFE9DC),
     onSurfaceVariant = Color(0xFF6C675C),
@@ -251,9 +215,10 @@ fun LectorTheme(
     acento: Color = Paletas.porDefecto.color,
     oscuro: Boolean = true,
     puro: Boolean = true,
+    nord: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val base = if (!oscuro) EsquemaClaro else if (puro) EsquemaPuro else EsquemaOscuro
+    val base = if (nord) EsquemaNord else if (!oscuro) EsquemaClaro else if (puro) EsquemaPuro else EsquemaOscuro
     // El acento elegido (por defecto el gris claro monocromo de Mochy) sustituye al primario; el resto no cambia.
     val esquema = remember(base, acento) { base.copy(primary = acento, onPrimary = textoSobre(acento)) }
     MaterialTheme(
@@ -261,23 +226,4 @@ fun LectorTheme(
         typography = Tipografia,
         content = content,
     )
-}
-
-// Pinta su contenido con el color de la portada (si está activado y se puede sacar uno).
-@Composable
-fun TemaPortada(portada: File, activo: Boolean, content: @Composable () -> Unit) {
-    val color = remember(portada.path, activo) {
-        if (activo) ColorPortada.de(portada) else null
-    }
-    if (color == null) {
-        content()
-    } else {
-        MaterialTheme(
-            colorScheme = MaterialTheme.colorScheme.copy(
-                primary = color,
-                onPrimary = textoSobre(color),
-            ),
-            content = content,
-        )
-    }
 }

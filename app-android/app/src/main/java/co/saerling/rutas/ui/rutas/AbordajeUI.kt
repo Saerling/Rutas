@@ -33,9 +33,9 @@ fun TarjetaAbordaje(modifier: Modifier = Modifier, alElegir: (Bus) -> Unit) {
     val estado = Abordaje.estado
     val lista = Abordaje.candidatos
     if ((estado == Abordaje.Estado.PREGUNTA || estado == Abordaje.Estado.SEGURO) && lista.isNotEmpty() && GuiaViaje.viaje == null) {
-        val forma = SuaveShape(22.dp)
+        val forma = SuaveShape(20.dp)
         Column(
-            modifier.padding(horizontal = 24.dp).widthIn(max = 520.dp).fillMaxWidth().clip(forma).background(LectorColors.Glass)
+            modifier.padding(horizontal = BordeFlotante).widthIn(max = 520.dp).fillMaxWidth().clip(forma).background(LectorColors.Glass)
                 .border(1.dp, LectorColors.GlassBorder, forma).padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -48,7 +48,7 @@ fun TarjetaAbordaje(modifier: Modifier = Modifier, alElegir: (Bus) -> Unit) {
                     style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text,
                     modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                Box(Modifier.size(34.dp).clip(SuaveShape(12.dp)).pressable { Tacto.tic(); Abordaje.descartar() }, Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).pressable { Tacto.tic(); Abordaje.descartar() }, Alignment.Center) {
                     Icon(Icons.Rounded.Close, "No voy en ninguno", tint = LectorColors.Muted)
                 }
             }
@@ -102,16 +102,17 @@ fun DondeTeBajas(b: Bus, cerrar: () -> Unit) {
         }.onFailure { error = true }
     }
     Dialog(onDismissRequest = cerrar) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(SuaveShape(26.dp)).background(LectorColors.Bg).padding(18.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(SuaveShape(28.dp)).background(LectorColors.Hoja).padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Insignia(codigoVisible(b.code, b.toward), b.system, grande = true)
                 Spacer(Modifier.width(10.dp))
-                Text("¿Dónde te bajas?", style = LectorType.Hero, color = LectorColors.Text)
+                Text("¿Dónde te bajas?", style = LectorType.Serif, color = LectorColors.Text)
             }
             Spacer(Modifier.height(10.dp))
             val p = paradas
             when {
                 error -> Text("No pude cargar las paradas de esta ruta.", style = LectorType.Body, color = LectorColors.Muted)
+                p != null && p.second + 1 >= p.first.stops.size -> Text("Este bus ya va llegando a su última parada.", style = LectorType.Body, color = LectorColors.Muted)
                 p == null -> Text("Cargando paradas…", style = LectorType.Body, color = LectorColors.Muted)
                 else -> {
                     val (v, desde) = p

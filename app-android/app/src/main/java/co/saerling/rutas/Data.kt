@@ -5,7 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-enum class ModoTema { SISTEMA, OSCURO_PURO, OSCURO, CLARO }
+enum class ModoTema { SISTEMA, OSCURO_PURO, OSCURO, CLARO, NORD }
 
 /** Preferencias de la app (apariencia y lugares), una sola instancia por proceso. Son estado de Compose: al cambiarlas, la app se repinta. */
 class Almacen private constructor(contexto: Context) {

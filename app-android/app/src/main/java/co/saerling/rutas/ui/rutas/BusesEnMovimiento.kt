@@ -338,7 +338,7 @@ class BusesEnMovimiento {
 
         /** Carga un dibujo de lado de assets/buses3d (están a 2x: se marcan xhdpi para que salgan a su tamaño). */
         fun lado(c: Context, id: String): Bitmap? = runCatching {
-            c.assets.open("buses3d/$id.png").use { BitmapFactory.decodeStream(it) }.also { it.density = DisplayMetrics.DENSITY_XHIGH }
+            c.assets.open("buses3d/$id.webp").use { BitmapFactory.decodeStream(it) }.also { it.density = DisplayMetrics.DENSITY_XHIGH }
         }.getOrNull()
 
         fun icono(sistema: String?): String = ICONOS[claveSistema(sistema)] ?: "bus-other"

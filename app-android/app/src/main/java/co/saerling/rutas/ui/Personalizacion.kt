@@ -141,7 +141,7 @@ private val AnchoVista = 133.dp
 private val FormaMarco = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp)
 private val FormaPildora = RoundedCornerShape(14.dp)
 
-private val EstiloTituloPagina = TextStyle(fontFamily = LectorFont, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.04).em)
+private val EstiloTituloPagina = LectorType.Display
 private val EstiloEtiquetaTarjeta = TextStyle(fontFamily = LectorFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 14.sp, letterSpacing = (-0.03).em)
 private val EstiloValorTarjeta = TextStyle(fontFamily = LectorFont, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 34.sp, letterSpacing = (-0.045).em)
 private val EstiloEtiquetaPeque = TextStyle(fontFamily = LectorFont, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = (-0.01).em)
@@ -172,7 +172,7 @@ fun textoVelocidad(v: Float): String = (if (v % 1f == 0f) v.toInt().toString() e
 
 /** Las partes de la página en orden, con las palabras con las que las encuentra el buscador. */
 private enum class SeccionP(val titulo: String, val palabras: String) {
-    TEMA("Tema", "tema claro oscuro negro sistema"),
+    TEMA("Tema", "tema claro oscuro negro sistema nord"),
     ACENTO("Color de acento", "color acento paleta sistema"),
     CRISTAL("Cristal", "cristal desenfoque blur liquid glass solido superficies barra"),
     FONDO("Fondo", "fondo aurora liso color vivo"),
@@ -275,6 +275,7 @@ private fun nombreCortoTema(m: ModoTema) = when (m) {
     ModoTema.OSCURO_PURO -> "Negro puro"
     ModoTema.OSCURO -> "Oscuro"
     ModoTema.CLARO -> "Claro"
+    ModoTema.NORD -> "Nord"
 }
 
 /** Línea fina entre secciones (SectionRule de Mochy). */
@@ -568,7 +569,8 @@ private fun radioEscalado(r: Dp, e: Float): Dp = (r * e).coerceIn(0.dp, 14.dp)
 @Composable
 private fun TemaPrevia(m: ModoTema) {
     val (fondo, tarjeta, texto) = when (m) {
-        ModoTema.CLARO -> Triple(Color(0xFFF6F6F8), Color.White, Color(0xFF111114))
+        ModoTema.CLARO -> Triple(Color(0xFFF4F2EC), Color(0xFFFFFDF8), Color(0xFF17150F))
+        ModoTema.NORD -> Triple(Color(0xFF2E3440), Color(0xFF434C5E), Color(0xFFECEFF4))
         ModoTema.OSCURO -> Triple(Color(0xFF111114), Color(0xFF26262C), Color.White)
         ModoTema.OSCURO_PURO -> Triple(Color.Black, Color(0xFF1E1E20), Color.White)
         ModoTema.SISTEMA -> Triple(Color(0xFF6B6B73), Color(0xFFB0B0B8), Color.White)

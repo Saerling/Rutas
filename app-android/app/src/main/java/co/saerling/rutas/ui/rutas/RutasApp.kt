@@ -23,8 +23,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import co.saerling.rutas.Almacen
 import co.saerling.rutas.ui.*
-import co.saerling.rutas.ui.mochy.AppNavigationBar
-import co.saerling.rutas.ui.mochy.NavItem
 import co.saerling.rutas.fx.fx
 import co.saerling.rutas.fx.noise
 
@@ -173,7 +171,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
         AnimatedVisibility(
             visible = !abierta && co.saerling.rutas.data.GuiaViaje.viaje == null && co.saerling.rutas.data.Abordaje.candidatos.isNotEmpty() &&
                 (co.saerling.rutas.data.Abordaje.estado == co.saerling.rutas.data.Abordaje.Estado.PREGUNTA || co.saerling.rutas.data.Abordaje.estado == co.saerling.rutas.data.Abordaje.Estado.SEGURO),
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 86.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = SobreBarra),
             enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
         ) { TarjetaAbordaje { busElegido = it } }
         busElegido?.let { b -> DondeTeBajas(b) { busElegido = null } }
@@ -181,7 +179,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
         val enViaje = co.saerling.rutas.data.GuiaViaje.viaje
         AnimatedVisibility(
             visible = enViaje != null && !abierta,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 86.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = SobreBarra),
             enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
         ) { enViaje?.let { v -> BarraViajeEnCurso(v) { pila.add(Capa.Viaje(v)) } } }
         AnimatedVisibility(
@@ -190,26 +188,15 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
             enter = slideInVertically(tween(260, easing = EnfasisEasing)) { it } + fadeIn(tween(240)),
             exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(160)),
         ) {
-            // Como Paradero: las pestañas en una píldora y Buscar en su botón redondo al lado.
+            // Las pestañas en una píldora y Buscar en su esfera al lado, a 12 de los bordes.
             val enBarra = remember { Pestana.entries.filter { it != Pestana.Buscar } }
-            val items = remember { enBarra.map { NavItem(it.label, it.activo, it.apagado, 21.dp) } }
             Row(
-                Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 8.dp).widthIn(max = 560.dp),
+                Modifier.navigationBarsPadding().padding(horizontal = BordeFlotante).padding(bottom = BordeFlotante).widthIn(max = 520.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AppNavigationBar(
-                    navigationItems = items,
-                    selectedIndex = enBarra.indexOf(pestana),
-                    onItemClick = { i, _ -> Tacto.tic(); pestana = enBarra[i] },
-                    modifier = Modifier.weight(1f),
-                    clipped = Modifier.fx("noise") { noise(.07f) },
-                )
+                BarraRutas(enBarra, enBarra.indexOf(pestana), { pestana = it }, Modifier.weight(1f), dentro = Modifier.fx("noise") { noise(.07f) })
                 Spacer(Modifier.width(8.dp))
-                co.saerling.rutas.ui.mochy.BotonRedondoBarra(
-                    Pestana.Buscar.activo, Pestana.Buscar.apagado, Pestana.Buscar.label,
-                    seleccionado = pestana == Pestana.Buscar,
-                    onClick = { Tacto.tic(); pestana = Pestana.Buscar },
-                )
+                EsferaBarra(Pestana.Buscar, pestana == Pestana.Buscar, { pestana = Pestana.Buscar })
             }
         }
         AvisosHost(Modifier.align(Alignment.TopCenter))
@@ -248,12 +235,11 @@ private fun verOtrasSalidas(it: co.saerling.rutas.data.Itinerary) {
 @Composable
 private fun BarraViajeEnCurso(v: co.saerling.rutas.data.Itinerary, abrir: () -> Unit) {
     val (titulo, detalle) = co.saerling.rutas.data.GuiaViaje.texto(v, co.saerling.rutas.data.GuiaViaje.guia)
-    val (_, sobreRelleno) = rellenoActivo()
-    val forma = SuaveShape(22.dp)
+    val forma = androidx.compose.foundation.shape.CircleShape
     Row(
-        Modifier.padding(horizontal = 24.dp).widthIn(max = 520.dp).fillMaxWidth().clip(forma).background(LectorColors.Glass)
+        Modifier.padding(horizontal = BordeFlotante).widthIn(max = 520.dp).fillMaxWidth().heightIn(min = 60.dp).clip(forma).background(LectorColors.Glass)
             .border(1.dp, LectorColors.GlassBorder, forma)
-            .pressable { Tacto.tic(); abrir() }.padding(horizontal = 16.dp, vertical = 12.dp),
+            .pressable { Tacto.tic(); abrir() }.padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PuntoVivo()

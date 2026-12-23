@@ -20,7 +20,7 @@ import java.net.URL
 
 /**
  * Actualizaciones de la propia app desde GitHub. Cada compilación de las ramas principales se publica en «Releases»
- * (ver .github/workflows/build.yml) con la etiqueta `v<versión>-<número>`; si ese número es mayor que el de la app
+ * (ver .github/workflows/android.yml) con la etiqueta `v0.2.<número>`; si ese número es mayor que el de la app
  * instalada, se ofrece descargar el APK e instalarlo encima (misma firma, así que no hay que desinstalar nada).
  */
 object NuevaVersion {
@@ -71,8 +71,10 @@ object NuevaVersion {
             val etiqueta = o.optString("tag_name")
             val codigo = etiqueta.substringAfterLast('.').substringAfterLast('-').toLongOrNull() ?: return@withContext null
             val assets = o.optJSONArray("assets")
-            val apk = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
-                .firstOrNull { it.optString("name").endsWith(".apk") } ?: return@withContext null
+            val apks = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }.filter { it.optString("name").endsWith(".apk") }
+            // Hay un APK por procesador: el que termina en «-32bits» solo es para los celulares que no son de 64.
+            val de32 = "arm64-v8a" !in android.os.Build.SUPPORTED_ABIS
+            val apk = apks.firstOrNull { it.optString("name").endsWith("-32bits.apk") == de32 } ?: apks.firstOrNull() ?: return@withContext null
             val v = Version(
                 nombre = etiqueta.removePrefix("v"),
                 codigo = codigo,

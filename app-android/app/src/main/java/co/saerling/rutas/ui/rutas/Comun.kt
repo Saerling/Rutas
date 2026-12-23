@@ -16,6 +16,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -35,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,7 +52,7 @@ import co.saerling.rutas.fx.pulso
 /** Margen lateral de las páginas, el de Mochy. */
 val Margen = 20.dp
 /** Espacio libre al final de cada lista para que la barra flotante no tape la última fila. */
-val FinLista = 132.dp
+val FinLista = 116.dp
 
 /**
  * Página de pestaña como las de Mochy: título grande que se encoge al hacer scroll, contenido en una lista perezosa
@@ -68,30 +69,26 @@ fun PaginaPestana(
 ) {
     // derivedStateOf: la página solo se recompone cuando cruza el umbral, no en cada cuadro del scroll.
     val desplazado by androidx.compose.runtime.remember(estado) {
-        androidx.compose.runtime.derivedStateOf { estado.firstVisibleItemIndex > 0 || estado.firstVisibleItemScrollOffset > 40 }
+        androidx.compose.runtime.derivedStateOf { estado.firstVisibleItemIndex > 0 || estado.firstVisibleItemScrollOffset > 150 }
     }
-    val escala by animateFloatAsState(if (desplazado) 0.82f else 1f, tween(260, easing = EnfasisEasing), label = "titulo")
-    LazyColumn(
-        state = estado,
-        modifier = Modifier.fillMaxSize().background(LectorColors.Bg),
-        contentPadding = PaddingValues(bottom = FinLista),
-    ) {
-        item("titulo") {
-            Column(Modifier.statusBarsPadding().padding(horizontal = Margen).padding(top = 18.dp, bottom = 14.dp)) {
-                if (atras != null) {
-                    Box(Modifier.padding(bottom = 12.dp).size(44.dp).clip(SuaveShape(15.dp)).background(LectorColors.Card).pressable(atras), Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", tint = LectorColors.Text)
-                    }
+    Box(Modifier.fillMaxSize().background(LectorColors.Bg)) {
+        LazyColumn(state = estado, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = FinLista)) {
+            item("titulo") {
+                Column(Modifier.statusBarsPadding().padding(horizontal = Margen).padding(top = if (atras != null) 72.dp else 24.dp, bottom = 12.dp)) {
+                    Text(titulo, style = LectorType.Display, color = LectorColors.Text)
+                    if (subtitulo != null) Text(subtitulo, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 2.dp))
                 }
-                Text(
-                    titulo, style = LectorType.Display, color = LectorColors.Text,
-                    modifier = Modifier.graphicsLayer { scaleX = escala; scaleY = escala; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) },
-                )
-                if (subtitulo != null) Text(subtitulo, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 2.dp))
             }
+            if (arriba != null) item("arriba") { arriba() }
+            contenido()
         }
-        if (arriba != null) item("arriba") { arriba() }
-        contenido()
+        // Al deslizar, el título se pliega en una píldora de cristal mate arriba; la esfera de volver nunca se va.
+        VeloEstado(desplazado, extra = 64.dp)
+        Row(Modifier.statusBarsPadding().padding(horizontal = BordeFlotante).padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (atras != null) Esfera(Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", atras)
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp), Alignment.Center) { TituloPlegado(titulo, desplazado) }
+            if (atras != null) Spacer(Modifier.width(48.dp))
+        }
     }
 }
 
@@ -99,7 +96,7 @@ fun PaginaPestana(
 @Composable
 fun Tarjeta(
     modifier: Modifier = Modifier,
-    radio: Dp = 24.dp,
+    radio: Dp = 20.dp,
     color: Color = LectorColors.Card,
     onClick: (() -> Unit)? = null,
     contenido: @Composable ColumnScope.() -> Unit,
@@ -113,11 +110,20 @@ fun Tarjeta(
     )
 }
 
-/** Título de sección como en Paradero: Geist Mono en mayúsculas espaciadas, gris. */
+/** Etiqueta pequeña sobre una tarjeta o una lista corta, como en Paradero: Geist Mono en mayúsculas. */
 @Composable
 fun Seccion(texto: String, modifier: Modifier = Modifier) {
-    Text(texto.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Acento,
-        modifier = modifier.padding(horizontal = Margen).padding(top = 22.dp, bottom = 10.dp))
+    Text(texto.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted,
+        modifier = modifier.padding(horizontal = Margen).padding(top = 24.dp, bottom = 8.dp).semantics { heading() })
+}
+
+/** Título de una parte de la página en serif de 24 («Salen cerca de ti», «15 paradas»), con un detalle opcional debajo. */
+@Composable
+fun Parte(texto: String, detalle: String? = null, modifier: Modifier = Modifier) {
+    Column(modifier.padding(horizontal = Margen).padding(top = 32.dp, bottom = 12.dp).semantics(mergeDescendants = true) { heading() }) {
+        Text(texto, style = LectorType.Serif, color = LectorColors.Text)
+        if (detalle != null) Text(detalle, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 2.dp))
+    }
 }
 
 /**
@@ -162,62 +168,67 @@ fun MarcaSistema(sistema: String?, d: Dp) {
     }
 }
 
-/** Minutos que faltan, grandes y con el punto vivo si el dato es en vivo. */
+/**
+ * Minutos que faltan, a la derecha de cada fila («● 1 min», «● Llegando»), con el punto verde solo si el dato es en
+ * vivo: sin él, es del horario. Los minutos nunca se redondean hacia arriba.
+ */
 @Composable
-fun Minutos(a: Arrival, grande: Boolean = false, feedVivo: Boolean = true) {
-    // Sin punto verde si el tiempo es del horario o si TransMilenio dejó de publicar (Paradero #407).
-    val vivo = feedVivo && a.basis != "scheduled"
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (vivo) PuntoVivo()
-        Spacer(Modifier.width(6.dp))
-        val estilo = (if (grande) LectorType.Hero else LectorType.Section).copy(fontWeight = FontWeight.Bold)
-        val m = a.minutes
-        // NumberFlow (biblioteca de animaciones): cada dígito rueda al cambiar, como un marcador.
-        if (m != null && m > 0 && co.saerling.rutas.fx.fxOn("slidingnumber")) co.saerling.rutas.fx.NumeroFlow(m, estilo, color = LectorColors.Text, sufijo = " min")
-        else if (m != null && m > 0) Text("$m min", style = estilo, color = LectorColors.Text)
-        else Text(if (m == null) "—" else "Ya", style = estilo, color = LectorColors.Text)
+fun Minutos(a: Arrival, feedVivo: Boolean, grande: Boolean = false) = Minutos(a.minutes, feedVivo && a.basis != "scheduled", grande)
+
+@Composable
+fun Minutos(m: Int?, vivo: Boolean, grande: Boolean = false) {
+    val dicho = "${if (m == null) "Sin dato" else if (m <= 0) "Llegando" else "$m ${if (m == 1) "minuto" else "minutos"}"}, ${if (vivo) "en vivo" else "según horario"}"
+    Row(Modifier.clearAndSetSemantics { contentDescription = dicho }, verticalAlignment = Alignment.CenterVertically) {
+        if (vivo) { PuntoVivo(if (grande) 8.dp else 6.dp); Spacer(Modifier.width(6.dp)) }
+        val estilo = if (grande) LectorType.NumeroMedio else LectorType.Section.copy(fontWeight = FontWeight.SemiBold)
+        when {
+            m == null -> Text("—", style = estilo, color = LectorColors.Muted)
+            m <= 0 -> Text("Llegando", style = if (grande) LectorType.Hero else estilo, color = LectorColors.Text, maxLines = 1)
+            else -> {
+                // Cada dígito rueda al cambiar, como un marcador.
+                if (co.saerling.rutas.fx.fxOn("slidingnumber")) co.saerling.rutas.fx.NumeroFlow(m, estilo, color = LectorColors.Text)
+                else Text("$m", style = estilo, color = LectorColors.Text)
+                Text(" min", style = if (grande) LectorType.Section else LectorType.Body, color = LectorColors.Muted, maxLines = 1,
+                    modifier = if (grande) Modifier.align(Alignment.Bottom).padding(bottom = 3.dp) else Modifier)
+            }
+        }
     }
+}
+
+/** «8:46 A. M.», la hora a la que llega, para la esquina de la tarjeta del próximo bus. */
+fun horaLarga(minutos: Int): String {
+    val t = java.time.ZonedDateTime.now(Bogota).plusMinutes(minutos.toLong())
+    return "%d:%02d %s".format(if (t.hour % 12 == 0) 12 else t.hour % 12, t.minute, if (t.hour < 12) "A. M." else "P. M.")
 }
 
 /**
- * Tarjeta de llegada, como las de Transit 6.0 pero sin neón: el número grande de minutos sobre el color de la ruta.
- * En vivo va rellena y con las ondas de «en vivo»; según horario va solo con el borde del color de la ruta, así se
- * distingue de un vistazo qué es dato real y qué es horario. Los minutos nunca se redondean hacia arriba (Paradero:
- * si dice 2, faltan por lo menos 2).
+ * La tarjeta del próximo bus: rótulo y hora en mono, la placa negra con el código, el destino en grande, y abajo el
+ * estado a la izquierda y los minutos a la derecha. Es la misma en Cerca, en el paradero y en el viaje.
  */
 @Composable
-fun TarjetaLlegada(minutos: Int?, vivo: Boolean, color: Color, modifier: Modifier = Modifier, grande: Boolean = false) {
-    val ancho = if (grande) 70.dp else 52.dp
-    val alto = if (grande) 76.dp else 50.dp
-    val forma = SuaveShape(if (grande) 20.dp else 14.dp)
-    val tinta = if (vivo) Color.White else LectorColors.Text
-    val texto = when { minutos == null -> "—"; minutos <= 0 -> "Ya"; minutos < 100 -> "$minutos"; else -> "99+" }
-    Box(
-        modifier.size(ancho, alto).clip(forma)
-            .then(if (vivo) Modifier.background(color) else Modifier.border(2.dp, color.copy(alpha = 0.8f), forma).background(color.copy(alpha = 0.08f)))
-            .semantics(mergeDescendants = true) { contentDescription = "${if (minutos == null) "Sin dato" else if (minutos <= 0) "Llega ya" else "$minutos minutos"}, ${if (vivo) "en vivo" else "según horario"}" },
-        Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(texto, color = tinta, fontWeight = FontWeight.Bold, fontSize = if (grande) 30.sp else 19.sp, lineHeight = if (grande) 30.sp else 19.sp, maxLines = 1)
-            if (minutos != null && minutos > 0) Text("min", color = tinta.copy(alpha = 0.85f), fontSize = if (grande) 12.sp else 10.sp, lineHeight = 11.sp, maxLines = 1)
+fun TarjetaProximo(
+    codigo: String, sistema: String?, destino: String, minutos: Int?, vivo: Boolean, estado: String, colorEstado: Color,
+    modifier: Modifier = Modifier, detalle: String? = null, rotulo: String = "Próximo bus", accion: (@Composable () -> Unit)? = null,
+    alTocar: (() -> Unit)? = null, pie: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    Tarjeta(modifier, onClick = alTocar) {
+        Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(rotulo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted, modifier = Modifier.weight(1f))
+            if (minutos != null) Text(horaLarga(minutos.coerceAtLeast(0)), style = LectorType.Eyebrow, color = LectorColors.Muted)
+            accion?.invoke()
         }
-        if (vivo) OndasVivo(tinta, Modifier.align(Alignment.TopEnd).padding(if (grande) 7.dp else 4.dp).size(if (grande) 12.dp else 9.dp))
-    }
-}
-
-/** Las ondas de «en vivo» (como una señal), quietas: sin animación infinita para no gastar batería en listas. */
-@Composable
-fun OndasVivo(color: Color, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Canvas(modifier) {
-        val g = size.minDimension * 0.16f
-        drawCircle(color, g * 0.9f, androidx.compose.ui.geometry.Offset(g, size.height - g))
-        for (k in 1..2) {
-            val r = size.minDimension * (0.42f * k)
-            drawArc(color.copy(alpha = 0.9f - 0.25f * k), -90f, 90f, false,
-                androidx.compose.ui.geometry.Offset(g - r, size.height - g - r), androidx.compose.ui.geometry.Size(r * 2, r * 2),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(g * 0.95f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Insignia(codigo, sistema, grande = true)
+            Spacer(Modifier.width(12.dp))
+            Text(destino, style = LectorType.Hero.copy(fontSize = 22.sp, lineHeight = 26.sp), color = LectorColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
+        if (detalle != null) Text(detalle, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            EstadoPunto(estado, colorEstado, Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Minutos(minutos, vivo, grande = true)
+        }
+        pie?.invoke(this)
     }
 }
 
@@ -312,17 +323,9 @@ fun Modifier.revelar(clave: String, retraso: Int = 0): Modifier = this.revealOnA
 private val Vistos = co.saerling.rutas.ui.mochy.RevealSeenState()
 
 
-/**
- * Relleno de lo que está activo (capa encendida, bus que sigues, próxima salida, viaje en curso).
- * Si el acento es casi blanco (el tema oscuro monocromo de Mochy), usa un gris iluminado con letra blanca:
- * nunca un bloque blanco que encandila encima del mapa oscuro.
- */
+/** Relleno de lo elegido o encendido y su letra: tinta sobre fondo, invertidos (filosofía de diseño). */
 @Composable
-fun rellenoActivo(): Pair<Color, Color> {
-    val p = androidx.compose.material3.MaterialTheme.colorScheme.primary
-    return if (TemaActual.oscuro && p.luminance() > 0.55f) Color(0xFF3A3A3F) to Color.White
-    else p to androidx.compose.material3.MaterialTheme.colorScheme.onPrimary
-}
+fun rellenoActivo(): Pair<Color, Color> = LectorColors.Text to LectorColors.Bg
 
 // ───────────────────────────── Estilo de Plata: frase en serif, dato grande y medidor ─────────────────────────────
 

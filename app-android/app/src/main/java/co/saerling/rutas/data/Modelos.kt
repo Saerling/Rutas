@@ -76,6 +76,13 @@ import kotlinx.serialization.Serializable
     val variants: List<Variante> = emptyList(),
 )
 
+/** Solo las llegadas de varios paraderos en una sola consulta (/api/stops?ids=…&lite=1). */
+@Serializable data class LlegadasParadero(val id: String, val arrivals: List<Arrival> = emptyList())
+@Serializable data class Llegadas(val feed: Feed = Feed(), val stops: List<LlegadasParadero> = emptyList())
+
+/** Lo que cambia de una ruta (/api/routes/{id}?live=1). */
+@Serializable data class RutaViva(val feed: Feed = Feed(), val buses: List<Bus> = emptyList(), val alerts: List<Alert> = emptyList())
+
 /** Un sentido de la ruta: hacia dónde va, sus paradas, su trazo y las salidas de hoy. */
 @Serializable data class Variante(val toward: String, val stops: List<RouteStop> = emptyList(), val path: List<List<Double>> = emptyList(), val departures: List<String> = emptyList())
 

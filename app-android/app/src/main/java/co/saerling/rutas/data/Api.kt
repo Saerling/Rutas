@@ -133,7 +133,11 @@ object Api {
     suspend fun cerca(lat: Double, lon: Double): Nearby = get("/api/nearby?lat=${r(lat)}&lon=${r(lon)}", 60_000)
     suspend fun buscar(texto: String): SearchResult = get("/api/search?q=${q(texto)}", 5 * 60_000)
     suspend fun paradero(id: String): StopDetail = get("/api/stops/${q(id)}", 8_000)
-    suspend fun ruta(id: String): RouteDetail = get("/api/routes/${q(id)}", 8_000)
+    suspend fun ruta(id: String): RouteDetail = get("/api/routes/${q(id)}", 60_000)
+    /** Las llegadas de hasta 20 paraderos de una vez: Cerca y Guardados hacían una consulta completa por cada uno. */
+    suspend fun llegadas(ids: List<String>): Llegadas = get("/api/stops?ids=${q(ids.take(20).joinToString(","))}&lite=1", 8_000)
+    /** Solo lo que cambia de una ruta ya abierta: buses, avisos y si hay datos en vivo (sin trazado, paradas ni salidas). */
+    suspend fun rutaViva(id: String): RutaViva = get("/api/routes/${q(id)}?live=1", 8_000)
     suspend fun novedades(): Novedades = get("/api/alerts", 60_000)
     /**
      * Segundos que faltan para cada parada del tramo, yendo en ese bus desde (lat, lon), con el modelo de tiempos del

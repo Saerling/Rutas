@@ -107,10 +107,11 @@ fun App(almacen: Almacen, alCambiarTema: (Boolean) -> Unit) {
     LaunchedEffect(ArranqueRevelado.repetir) { if (ArranqueRevelado.repetir > 0) { ArranqueRevelado.valor = 0f; arranque = true } }
     val sistemaOscuro = isSystemInDarkTheme()
     val oscuro = when (almacen.modoTema) { ModoTema.SISTEMA -> sistemaOscuro; ModoTema.CLARO -> false; else -> true }
-    val puro = almacen.modoTema != ModoTema.OSCURO
-    SideEffect { TemaActual.oscuro = oscuro; TemaActual.puro = puro }
+    val nord = almacen.modoTema == ModoTema.NORD
+    val puro = almacen.modoTema != ModoTema.OSCURO && !nord
+    SideEffect { TemaActual.oscuro = oscuro; TemaActual.puro = puro; TemaActual.nord = nord }
     LaunchedEffect(oscuro) { alCambiarTema(oscuro) }
-    LectorTheme(acento = colorDePaleta(almacen.paleta, oscuro), oscuro = oscuro, puro = puro) {
+    LectorTheme(acento = colorDePaleta(almacen.paleta, oscuro), oscuro = oscuro, puro = puro, nord = nord) {
         @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
         CompositionLocalProvider(
             androidx.compose.material3.LocalRippleConfiguration provides null,

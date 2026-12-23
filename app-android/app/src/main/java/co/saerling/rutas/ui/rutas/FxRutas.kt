@@ -13,11 +13,16 @@ import co.saerling.rutas.ui.*
 import kotlinx.coroutines.delay
 
 /** Efectos de la biblioteca que usa Rutas, encendidos de entrada (luego cada uno se apaga o prende en Ajustes). */
-val IdsFxRutas = listOf("slidingnumber", "textshimmer", "pulsating", "searchinput", "noise", "toast", "dialogs", "confetti", "tilt", "blurfade")
+val IdsFxRutas = listOf("slidingnumber", "textshimmer", "pulsating", "noise", "dialogs", "confetti", "tilt", "blurfade")
+
+/** Bordes de luz que giran sin parar: contra «nada de brillos extra ni animaciones en bucle». Siguen en la biblioteca, apagados. */
+private val FxApagados = listOf("searchinput", "toast")
 
 /** La primera vez se encienden todos los efectos de Rutas; después manda lo que elija cada quien. */
 fun encenderFxIniciales(ctx: android.content.Context) {
     val p = ctx.getSharedPreferences("fx", android.content.Context.MODE_PRIVATE)
+    // Una sola vez: quien los quiera los vuelve a prender en la biblioteca y ahí se quedan.
+    if (!p.getBoolean("rutas_sin_bucles", false)) { Fx.setAll(FxApagados, false); p.edit().putBoolean("rutas_sin_bucles", true).apply() }
     if (p.getBoolean("rutas_iniciales", false)) return
     Fx.setAll(IdsFxRutas, true)
     p.edit().putBoolean("rutas_iniciales", true).apply()
@@ -31,7 +36,7 @@ fun catalogoRutas(): List<FxItem> {
         i("slidingnumber", "Number Flow", "NumberFlow", "Los minutos de cada bus ruedan dígito a dígito al cambiar") {
             var m by remember { mutableIntStateOf(7) }
             LaunchedEffect(Unit) { while (true) { delay(1600); m = if (m <= 1) 9 else m - 1 } }
-            Minutos(llegada.copy(minutes = m), grande = true)
+            Minutos(llegada.copy(minutes = m), feedVivo = true, grande = true)
         },
         i("textshimmer", "Text Shimmer", "Motion Primitives", "«Buscando todas las rutas…» brilla mientras el planeador trabaja") {
             TextoBrillo("Buscando todas las rutas…", LectorType.Section)

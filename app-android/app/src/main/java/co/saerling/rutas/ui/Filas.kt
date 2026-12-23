@@ -1,15 +1,9 @@
 package co.saerling.rutas.ui
 
 import co.saerling.rutas.fx.*
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.material.icons.filled.Done
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import co.saerling.rutas.ui.mochy.AppSwitch
 import co.saerling.rutas.ui.mochy.AppTypography
@@ -54,6 +48,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
 import kotlin.math.PI
@@ -241,74 +238,28 @@ fun Divisor() {
 }
 
 /**
- * Chip de selección: el FilterChip de ChipsRow de Mochy (ui/mochy/ChipsRow.kt), esquina de 8 dp que se redondea a
- * 20 dp con un rebote al elegirlo y un visto delante. Mantener pulsado llama a [onLongClick].
+ * Etiqueta para elegir (filosofía de diseño): píldora de 32 con lados de 14 y letra de 14; se toca en 48. La elegida
+ * va rellena, con el color invertido y un visto; [icono] sale mientras no está elegida.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ChipSel(texto: String, seleccionado: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    val isSelected = seleccionado
-    val cornerRadius by animateDpAsState(
-        targetValue = if (isSelected) 20.dp else 8.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "corner_radius"
-    )
-    val largo by rememberUpdatedState(onLongClick)
-    FilterChip(
-        label = { androidx.compose.material3.Text(texto) },
-        selected = isSelected,
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = LectorColors.Card,
-            labelColor = LectorColors.Text,
-            selectedContainerColor = LectorColors.PillFill,
-            selectedLabelColor = LectorColors.Text,
-            selectedLeadingIconColor = LectorColors.Text,
-        ),
-        onClick = { Tacto.tic(); onClick() },
-        leadingIcon = if (isSelected) {
-            {
-                Icon(
-                    imageVector = Icons.Filled.Done,
-                    contentDescription = null,
-                    modifier = Modifier.size(FilterChipDefaults.IconSize),
-                )
-            }
-        } else {
-            null
-        },
-        shape = RoundedCornerShape(cornerRadius),
-        border = null,
-        modifier = Modifier
-            .then(if (onLongClick != null) Modifier.pulsacionLarga { largo?.invoke() } else Modifier)
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
-    )
-}
-
-/**
- * Mantener pulsado sin quitarle el toque al FilterChip: se mira en la pasada inicial y, si se cumple el tiempo,
- * se consume el resto del gesto para que el chip no lo cuente además como un toque.
- */
-private fun Modifier.pulsacionLarga(alMantener: () -> Unit): Modifier = pointerInput(Unit) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val suelta = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-            waitForUpOrCancellation(PointerEventPass.Initial)
-        }
-        if (suelta == null) {
-            Tacto.tic()
-            alMantener()
-            while (true) {
-                val ev = awaitPointerEvent(PointerEventPass.Initial)
-                ev.changes.forEach { it.consume() }
-                if (ev.changes.none { it.pressed }) break
-            }
+fun ChipSel(texto: String, seleccionado: Boolean, icono: ImageVector? = null, sobreMapa: Boolean = false, onClick: () -> Unit) {
+    val fondo by animateColorAsState(if (seleccionado) LectorColors.Text else if (sobreMapa) LectorColors.Glass else LectorColors.Card, tween(160), label = "chip")
+    val tinta by animateColorAsState(if (seleccionado) LectorColors.Bg else LectorColors.Text, tween(160), label = "chipTinta")
+    val forma = CircleShape
+    Box(
+        Modifier.height(48.dp).semantics(mergeDescendants = true) { selected = seleccionado; role = Role.Checkbox }
+            .pressable { Tacto.tic(); onClick() },
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) {
+        Row(
+            Modifier.height(32.dp).clip(forma).background(fondo).border(1.dp, if (seleccionado) androidx.compose.ui.graphics.Color.Transparent else LectorColors.Linea, forma)
+                .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 600f)).padding(horizontal = 14.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            val dibujo = if (seleccionado) Icons.Rounded.Check else icono
+            if (dibujo != null) { Icon(dibujo, null, tint = tinta, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)) }
+            androidx.compose.material3.Text(texto, style = LectorType.Body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = tinta, maxLines = 1)
         }
     }
 }

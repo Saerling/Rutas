@@ -1,5 +1,6 @@
 package co.saerling.rutas.ui.rutas
 
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import android.content.Context
 import androidx.compose.runtime.Composable
@@ -73,7 +74,7 @@ data class PuntoMapa(val id: String, val lat: Double, val lon: Double, val fuert
 data class TramoMapa(val puntos: List<List<Double>>, val color: Color, val discontinuo: Boolean = false)
 
 /** En las capturas de prueba (Robolectric) no hay motor de mapas: se pinta un mapa de mentira. */
-object ModoPrueba { var activo = false }
+object ModoPrueba { var activo = false; var mapaAbierto = false }
 
 private fun iniciarMapLibre(c: Context) = MapLibre.getInstance(c.applicationContext)
 
@@ -96,8 +97,6 @@ fun Mapa(
     yo: Pair<Double, Double>? = null,
     encuadrar: List<Pair<Double, Double>> = emptyList(),
     alTocarPunto: ((String) -> Unit)? = null,
-    /** Espacio que tapa la hoja de abajo: el encuadre y el logo de la cámara quedan por encima de ella. */
-    abajo: androidx.compose.ui.unit.Dp = 0.dp,
     /** Cambia este número para volar a [centrarEn] (botón «mi ubicación»). */
     pedido: Int = 0,
     centrarEn: Pair<Double, Double>? = null,
@@ -122,8 +121,11 @@ fun Mapa(
     /** El bus que sigues: la cámara va con el bus dibujado (no con su reporte, que llega 1-2 min atrasado). */
     seguirId: String? = null,
 ) {
-    if (ModoPrueba.activo) { MapaFalso(modifier, puntos, tramos, buses); return }
+    val entorno = LocalEntornoMapa.current
+    if (ModoPrueba.activo) { MapaFalso(modifier, puntos, tramos, buses, entorno); return }
     val ctx = LocalContext.current
+    // El mapa no se ve: una página tapa el de Cerca, o la tarjeta del mapa quedó fuera de pantalla al deslizar.
+    fun tapado() = (principal && TapaMapa.activa && co.saerling.rutas.ui.GestoAtras.progreso <= 0f) || entorno?.aLaVista?.value == false
     remember { iniciarMapLibre(ctx) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var mapa by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -135,7 +137,7 @@ fun Mapa(
     val alTocarActual = rememberUpdatedState(alTocarPunto)
     val alTocarBusActual = rememberUpdatedState(alTocarBus)
     val flujoActual = rememberUpdatedState(flujo)
-    val bajoPx = with(LocalDensity.current) { abajo.toPx().toInt() }
+    val aire = with(LocalDensity.current) { 34.dp.toPx().toInt() }
     val vista = remember {
         // TextureView: respeta las esquinas redondeadas y las animaciones de Mochy (un SurfaceView las ignora).
         MapView(ctx, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(ctx).textureMode(true)
@@ -167,7 +169,11 @@ fun Mapa(
                     val bus = m.queryRenderedFeatures(android.graphics.RectF(pt.x - r, pt.y - r, pt.x + r, pt.y + r), "buses", "buses-codigo").firstOrNull()?.getStringProperty("id")
                     val accionBus = alTocarBusActual.value
                     if (bus != null && accionBus != null) { accionBus(bus); return@addOnMapClickListener true }
-                    val f = m.queryRenderedFeatures(pt, "puntos").firstOrNull()
+                    // Con holgura de dedo (los anillos son pequeños) y el más cercano a donde tocaste.
+                    val rp = 18 * ctx.resources.displayMetrics.density
+                    val f = m.queryRenderedFeatures(android.graphics.RectF(pt.x - rp, pt.y - rp, pt.x + rp, pt.y + rp), "puntos", "puntos-circulo").minByOrNull { x ->
+                        (x.geometry() as? Point)?.let { g -> m.projection.toScreenLocation(LatLng(g.latitude(), g.longitude())) }?.let { q -> Math.hypot((q.x - pt.x).toDouble(), (q.y - pt.y).toDouble()) } ?: Double.MAX_VALUE
+                    }
                     val id = f?.getStringProperty("id")
                     val accion = alTocarActual.value
                     if (id != null && accion != null) { accion(id); true } else false
@@ -178,8 +184,8 @@ fun Mapa(
     }
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
-            // El mapa de Cerca tapado por una página no vuelve a dibujar al regresar a la app (ver el efecto de abajo).
-            val oculto = principal && TapaMapa.activa && co.saerling.rutas.ui.GestoAtras.progreso <= 0f
+            // Un mapa que no se ve no vuelve a dibujar al regresar a la app (ver el efecto de abajo).
+            val oculto = tapado()
             when (e) {
                 Lifecycle.Event.ON_START -> if (!oculto) vista.onStart()
                 Lifecycle.Event.ON_RESUME -> if (!oculto) vista.onResume()
@@ -193,14 +199,17 @@ fun Mapa(
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) vista.onResume()
         onDispose { lifecycle.removeObserver(obs); vista.onPause(); vista.onStop(); vista.onDestroy() }
     }
-    // El mapa de Cerca sigue compuesto debajo de las páginas (paradero, ruta, viaje en vivo): mientras una lo tapa, se
-    // detiene su motor de dibujo (contexto GL, mosaicos, punto de ubicación) para no tener dos mapas trabajando a la vez.
-    if (principal) LaunchedEffect(vista, lifecycle) {
+    // El mapa de Cerca sigue compuesto debajo de las páginas (paradero, ruta, viaje en vivo) y cualquier mapa sigue vivo al
+    // deslizar su tarjeta fuera de pantalla: mientras no se ve, se detiene su motor de dibujo (contexto GL, mosaicos).
+    LaunchedEffect(vista, lifecycle) {
         var detenido = false
         // Durante el gesto atrás se ven los bordes del mapa de abajo: se reanuda para que no aparezca vacío.
-        androidx.compose.runtime.snapshotFlow { TapaMapa.activa && co.saerling.rutas.ui.GestoAtras.progreso <= 0f }.collect { tapa ->
-            if (tapa && !detenido) { detenido = true; vista.onPause(); vista.onStop() }
-            else if (!tapa && detenido) {
+        androidx.compose.runtime.snapshotFlow { tapado() }.collectLatest { tapa ->
+            if (tapa && !detenido) {
+                // Un vaivén corto al deslizar no lo apaga y lo prende.
+                kotlinx.coroutines.delay(500)
+                detenido = true; vista.onPause(); vista.onStop()
+            } else if (!tapa && detenido) {
                 detenido = false
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vista.onStart()
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) vista.onResume()
@@ -275,9 +284,6 @@ fun Mapa(
                 iconImage(Expression.step(Expression.zoom(), Expression.get("lejos"),
                     Expression.stop(14.6, Expression.switchCase(Expression.eq(Expression.get("orden"), Expression.literal(1)), Expression.get("cerca"), Expression.get("lejos"))),
                     Expression.stop(15.6, Expression.get("cerca")))),
-                iconAnchor(Expression.step(Expression.zoom(), Expression.get("anclaLejos"),
-                    Expression.stop(14.6, Expression.switchCase(Expression.eq(Expression.get("orden"), Expression.literal(1)), Expression.literal("bottom"), Expression.get("anclaLejos"))),
-                    Expression.stop(15.6, Expression.literal("bottom")))),
                 iconAllowOverlap(true), iconIgnorePlacement(true), symbolSortKey(Expression.get("orden")),
                 // Las paradas por las que ya pasaste (en la guía) se apagan.
                 iconOpacity(Expression.switchCase(Expression.eq(Expression.get("apagado"), true), Expression.literal(0.32f), Expression.literal(1f))),
@@ -325,8 +331,9 @@ fun Mapa(
             s.addLayer(CircleLayer("incidentes-punto", "incidentes").withProperties(
                 circleRadius(6.5f), circleColor(Expression.get("color")), circleStrokeColor(0xFFFFFFFF.toInt()), circleStrokeWidth(2f),
             ).withFilter(Expression.eq(Expression.get("punto"), true)))
-            s.addLayer(CircleLayer("yo-halo", "yo").withProperties(circleRadius(14f), circleColor(0xFF4C8DFF.toInt()), circleOpacity(0.2f)))
-            s.addLayer(CircleLayer("yo", "yo").withProperties(circleRadius(6.5f), circleColor(0xFF4C8DFF.toInt()), circleStrokeColor(Color.White.toArgb()), circleStrokeWidth(2.5f)))
+            // Tú: un punto de tinta con halo del color del fondo (negro sobre blanco de día, blanco sobre negro de noche).
+            s.addLayer(CircleLayer("yo-halo", "yo").withProperties(circleRadius(17f), circleColor(tinta), circleOpacity(0.12f)))
+            s.addLayer(CircleLayer("yo", "yo").withProperties(circleRadius(7f), circleColor(tinta), circleStrokeColor(fondoMapa), circleStrokeWidth(4f)))
             estilo = s
         }
 
@@ -348,12 +355,11 @@ fun Mapa(
                 addStringProperty("id", p.id)
                 addStringProperty("cerca", if (p.fuerte) "placa-$k-g" else "placa-$k")
                 addStringProperty("lejos", if (p.fuerte) "placa-$k-g" else "punto-$k")
-                addStringProperty("anclaLejos", if (p.fuerte) "bottom" else "center")
                 addNumberProperty("orden", if (p.fuerte) 2 else if (p.estacion) 1 else 0)
                 addBooleanProperty("apagado", p.apagado)
                 addStringProperty("nombre", p.nombre.orEmpty())
                 addStringProperty("color", p.color?.let { String.format("#%06X", 0xFFFFFF and it.toArgb()) } ?: "")
-                if (p.destino) { addStringProperty("cerca", "destino"); addStringProperty("lejos", "destino"); addStringProperty("anclaLejos", "center") }
+                if (p.destino) { addStringProperty("cerca", "destino"); addStringProperty("lejos", "destino") }
             }
         }))
     }
@@ -378,8 +384,8 @@ fun Mapa(
         var vacio = false
         var firmaPrevia = 0L
         while (true) {
-            // Con una página abierta encima, el mapa no se ve: los buses se congelan hasta que se cierre.
-            if (principal && TapaMapa.activa) { androidx.compose.runtime.snapshotFlow { TapaMapa.activa }.first { !it }; ultimoCuadro = 0L; firmaPrevia = 0L }
+            // Mientras el mapa no se ve, los buses se congelan (ni un cuadro).
+            if (tapado()) { androidx.compose.runtime.snapshotFlow { tapado() }.first { !it }; ultimoCuadro = 0L; firmaPrevia = 0L }
             val quieto = co.saerling.rutas.ui.Mov.reducido
             val camara = mapa?.cameraPosition
             val zoomAhora = camara?.zoom ?: 14.0
@@ -389,7 +395,8 @@ fun Mapa(
             val intervalo = when {
                 quieto -> BusesEnMovimiento.QUIETO_MS
                 zoomAhora < 13.0 -> BusesEnMovimiento.CUADRO_LEJOS_MS
-                ahorro -> BusesEnMovimiento.CUADRO_LEJOS_MS
+                // En su tarjeta pequeña un bus avanza menos de un punto por cuadro: con 5 por segundo se ve igual.
+                ahorro || entorno?.enTarjeta?.value == true -> BusesEnMovimiento.CUADRO_LEJOS_MS
                 vistos > BusesEnMovimiento.MUCHOS -> BusesEnMovimiento.CUADRO_LLENO_MS
                 else -> BusesEnMovimiento.CUADRO_MS
             }
@@ -494,10 +501,11 @@ fun Mapa(
         val pts = encuadrar.distinct()
         if (pts.size >= 2) {
             val b = LatLngBounds.Builder().apply { pts.forEach { include(LatLng(it.first, it.second)) } }.build()
-            runCatching { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b, 90, 260, 90, bajoPx + 90), 650) }
+            // El encuadre cabe en la ventana que se ve: la tarjeta es el centro del mapa completo.
+            val h = (entorno?.margenAnchoPx ?: 0) + aire; val v = (entorno?.margenAltoPx ?: 0) + aire
+            runCatching { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b, h, v, h, v), 650) }
         } else if (pts.size == 1) m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(pts[0].first, pts[0].second), zoom), 650)
     }
-    LaunchedEffect(mapa, bajoPx) { mapa?.setPadding(0, 0, 0, bajoPx) }
     LaunchedEffect(mapa, seguirId) {
         val m = mapa ?: return@LaunchedEffect
         if (seguirId != null && m.cameraPosition.zoom < 15.5) m.animateCamera(CameraUpdateFactory.zoomTo(15.5), 600)
@@ -517,7 +525,7 @@ fun Mapa(
 }
 
 @Composable
-private fun MapaFalso(modifier: Modifier, puntos: List<PuntoMapa>, tramos: List<TramoMapa>, buses: List<Bus>) {
+private fun MapaFalso(modifier: Modifier, puntos: List<PuntoMapa>, tramos: List<TramoMapa>, buses: List<Bus>, entorno: EntornoMapa?) {
     val fondo = if (TemaActual.oscuro) Color(0xFF17181A) else Color(0xFFECEEF1)
     val calle = if (TemaActual.oscuro) Color(0xFF26272A) else Color.White
     val ctx = LocalContext.current
@@ -533,11 +541,12 @@ private fun MapaFalso(modifier: Modifier, puntos: List<PuntoMapa>, tramos: List<
         val todos = tramos.flatMap { it.puntos } + puntos.map { listOf(it.lon, it.lat) } + buses.map { listOf(it.lon, it.lat) }
         if (todos.isEmpty()) return@Canvas
         val minX = todos.minOf { it[0] }; val maxX = todos.maxOf { it[0] }; val minY = todos.minOf { it[1] }; val maxY = todos.maxOf { it[1] }
+        val mx = 60f + (entorno?.margenAnchoPx ?: 0); val my = 60f + (entorno?.margenAltoPx ?: 0)
         fun pos(lon: Double, lat: Double) = androidx.compose.ui.geometry.Offset(
-            (60 + (lon - minX) / (maxX - minX).coerceAtLeast(1e-6) * (size.width - 120)).toFloat(),
-            (60 + (maxY - lat) / (maxY - minY).coerceAtLeast(1e-6) * (size.height - 120)).toFloat())
+            (mx + (lon - minX) / (maxX - minX).coerceAtLeast(1e-6) * (size.width - mx * 2)).toFloat(),
+            (my + (maxY - lat) / (maxY - minY).coerceAtLeast(1e-6) * (size.height - my * 2)).toFloat())
         tramos.forEach { t -> t.puntos.zipWithNext { a, b -> drawLine(t.color, pos(a[0], a[1]), pos(b[0], b[1]), 10f, cap = androidx.compose.ui.graphics.StrokeCap.Round) } }
-        puntos.forEach { p -> iconos[p.id]?.let { im -> val o = pos(p.lon, p.lat); drawImage(im, androidx.compose.ui.geometry.Offset(o.x - im.width / 2f, o.y - im.height)) } }
+        puntos.forEach { p -> iconos[p.id]?.let { im -> val o = pos(p.lon, p.lat); drawImage(im, androidx.compose.ui.geometry.Offset(o.x - im.width / 2f, o.y - im.height / 2f)) } }
         buses.forEachIndexed { i, b ->
             val o = pos(b.lon, b.lat); val (c, e) = iconosBus[i]
             rotate((b.bearing ?: 0.0).toFloat(), o) { drawImage(c, androidx.compose.ui.geometry.Offset(o.x - c.width / 2f, o.y - c.height / 2f)) }

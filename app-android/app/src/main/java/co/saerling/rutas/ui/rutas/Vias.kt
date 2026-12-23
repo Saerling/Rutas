@@ -46,26 +46,30 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { runCatching { Api.incidentes() }.onSuccess { incid = it }; delay(10 * 60_000) } }
     val tomtom = incid?.source != null
 
-    MapaConHoja(
+    val pagina = rememberEstadoPagina()
+    MapaConPagina(
+        titulo = "Estado de las vías",
+        estado = pagina,
         onBack = onBack,
-        asomo = 0.48f,
-        mapa = { abajo, pedido ->
+        mapa = { pedido ->
             Mapa(
                 Modifier.fillMaxSize(), centro = Ubicacion.BOGOTA, zoom = 11.2,
                 zonas = if (tomtom) emptyList() else dato?.cells.orEmpty(), yo = Ubicacion.actual,
                 flujo = tomtom, incidentes = incid?.incidents.orEmpty(),
                 encuadrar = listOfNotNull(foco),
-                abajo = abajo, pedido = pedido, centrarEn = Ubicacion.actual,
+                pedido = pedido, centrarEn = Ubicacion.actual,
             )
         },
-        contenido = {
-            val d = dato
+        cabecera = {
             item("t") {
-                Column(Modifier.padding(horizontal = Margen)) {
-                    Text("Estado de las vías", style = LectorType.Hero, color = LectorColors.Text)
+                Column(Modifier.padding(horizontal = Margen).padding(bottom = 16.dp)) {
+                    Text("Estado de las vías", style = LectorType.Display, color = LectorColors.Text)
                     Text(if (tomtom) "Calles e incidentes de TomTom, y la velocidad de los buses SITP en vivo." else "Medido con la velocidad de los buses SITP en vivo. Los troncales no cuentan: van por su carril.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 4.dp))
                 }
             }
+        },
+        contenido = {
+            val d = dato
             when {
                 error && d == null -> item("e") { Vacio("No pudimos medir el tráfico", "Revisa tu conexión.", "Reintentar") { intento++ } }
                 d == null -> item("c") { CargandoFilas(3) }
@@ -76,7 +80,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
                     val moderadas = d.cells.count { it.level == "moderado" }
                     val fluidas = d.cells.count { it.level == "fluido" }
                     item("resumen") {
-                        Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 26.dp, color = LectorColors.CardHigh) {
+                        Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 20.dp, color = LectorColors.CardHigh) {
                             val nivel = d.kmh?.let { nivelTrafico(it) }
                             Row(verticalAlignment = Alignment.Bottom) {
                                 Text("${d.kmh ?: "—"}", style = LectorType.Numero.copy(fontSize = 36.sp, lineHeight = 38.sp), color = colorTrafico(nivel))
@@ -94,10 +98,10 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
                         }
                     }
                     if (lentas.isNotEmpty()) {
-                        item("l-t") { Seccion("Dónde está más lento") }
+                        item("l-t") { Parte("Dónde está más lento") }
                         items(lentas.take(12).size) { i ->
                             val z = lentas[i]
-                            Row(Modifier.fillMaxWidth().resaltable { foco = z.lat to z.lon }.padding(horizontal = Margen, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().resaltable { foco = z.lat to z.lon; pagina.verMapa() }.padding(horizontal = Margen, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(colorTrafico(z.level).copy(alpha = 0.16f)), Alignment.Center) {
                                     Text("${z.kmh}", style = LectorType.Section.copy(fontWeight = FontWeight.Bold), color = colorTrafico(z.level))
                                 }
@@ -114,10 +118,10 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
             }
             val inc = incid?.incidents.orEmpty()
             if (inc.isNotEmpty()) {
-                item("i-t") { Seccion("Trancones, accidentes y cierres") }
+                item("i-t") { Parte("Trancones, accidentes y cierres") }
                 items(inc.take(15).size) { k ->
                     val i = inc[k]
-                    Row(Modifier.fillMaxWidth().resaltable { foco = i.lat to i.lon }.padding(horizontal = Margen, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().resaltable { foco = i.lat to i.lon; pagina.verMapa() }.padding(horizontal = Margen, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(colorIncidente(i.kind, i.magnitude).copy(alpha = 0.16f)), Alignment.Center) {
                             Icon(when (i.kind) { "accidente" -> Icons.Rounded.CarCrash; "cierre" -> Icons.Rounded.Block; "obra" -> Icons.Rounded.Construction; "trancon" -> Icons.Rounded.Traffic; else -> Icons.Rounded.Warning }, null, tint = colorIncidente(i.kind, i.magnitude), modifier = Modifier.size(20.dp))
                         }
@@ -131,7 +135,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
             }
             val viales = novedades.orEmpty().filter { it.effect in VIALES }
             if (viales.isNotEmpty()) {
-                item("n-t") { Seccion("Desvíos y cierres") }
+                item("n-t") { Parte("Desvíos y cierres") }
                 items(viales.take(15).size) { i ->
                     val a = viales[i]
                     Tarjeta(Modifier.padding(horizontal = Margen).padding(bottom = 8.dp), radio = 20.dp) {
@@ -144,7 +148,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
                     }
                 }
                 item("n-m") {
-                    Text("Ver todas las novedades", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                    Text("Ver todas las novedades", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Acento,
                         modifier = Modifier.padding(horizontal = Margen, vertical = 8.dp).clip(SuaveShape(10.dp)).pressable { abrir(Capa.Novedades) }.padding(vertical = 6.dp))
                 }
             }

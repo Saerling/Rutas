@@ -8,8 +8,8 @@ import co.saerling.rutas.ui.TemaActual
 
 // Mochy es solo oscuro (MenuSurface = #0B0B0C, MenuRowSurface = #161619). Shiori tiene tema claro: ahí se usan los
 // grises claros equivalentes de LectorColors.
-val MenuSurface: Color get() = if (TemaActual.oscuro) Color(0xFF0B0B0C) else LectorColors.Hoja
-val MenuRowSurface: Color get() = if (TemaActual.oscuro) Color(0xFF161619) else LectorColors.HojaFila
+val MenuSurface: Color get() = if (TemaActual.nord) LectorColors.Hoja else if (TemaActual.oscuro) Color(0xFF0B0B0C) else LectorColors.Hoja
+val MenuRowSurface: Color get() = if (TemaActual.nord) LectorColors.HojaFila else if (TemaActual.oscuro) Color(0xFF161619) else LectorColors.HojaFila
 
 /** El texto y los iconos de las filas: blanco en Mochy. */
 val MenuContent: Color get() = if (TemaActual.oscuro) Color.White else LectorColors.Text

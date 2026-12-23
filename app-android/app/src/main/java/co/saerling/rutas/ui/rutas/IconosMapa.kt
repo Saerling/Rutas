@@ -10,8 +10,7 @@ import android.graphics.Typeface
 
 /**
  * Marcadores del mapa dibujados a mano (nítidos a cualquier densidad):
- * - Paradero SITP: placa azul con un bus, como las señales de la calle.
- * - Estación troncal: placa roja con el perfil del articulado.
+ * - Paradero SITP: anillo de tinta. Estación: anillo con el cuadrado rojo de la troncal (como la placa de la ruta).
  * - Bus en vía: píldora del color de su sistema con el código y una flecha de hacia dónde va.
  */
 object IconosMapa {
@@ -55,26 +54,25 @@ object IconosMapa {
         drawCircle(x + t * .82f, y + t * .72f, t * .07f, p)
     }
 
-    /** Placa con colita, del tamaño [lado] dp; [grande] para el paradero que estás viendo. */
-    fun placa(c: Context, estacion: Boolean, grande: Boolean, oscuro: Boolean): Bitmap {
-        val lado = if (grande) 34f else 24f
-        return lienzo(c, lado + 4, lado + 9) { d ->
-            val s = lado * d
-            val o = 2 * d
-            val color = if (estacion) 0xFFD7262C.toInt() else 0xFF2F6FC6.toInt()
-            val borde = if (oscuro) 0xFF0E0E10.toInt() else 0xFFFFFFFF.toInt()
-            drawRoundRect(RectF(o, o + d, o + s, o + s + d), s * .3f, s * .3f, relleno(SOMBRA))
-            val cola = Path().apply { moveTo(o + s * .38f, o + s * .9f); lineTo(o + s / 2, o + s + 6 * d); lineTo(o + s * .62f, o + s * .9f); close() }
-            drawPath(cola, relleno(borde))
-            drawRoundRect(RectF(o, o, o + s, o + s), s * .3f, s * .3f, relleno(borde))
-            val m = 2.2f * d
-            drawRoundRect(RectF(o + m, o + m, o + s - m, o + s - m), s * .24f, s * .24f, relleno(color))
-            if (estacion) articulado(o + s * .14f, o + s * .14f, s * .72f, 0xFFFFFFFF.toInt(), color)
-            else bus(o + s * .2f, o + s * .17f, s * .6f, 0xFFFFFFFF.toInt(), color)
-        }
+    /**
+     * Una parada de cerca: anillo de tinta con el centro del color del fondo (filosofía de diseño). La estación lleva
+     * adentro el cuadrado rojo de la troncal, así se distingue del paradero SITP también por la forma. [grande]: la que
+     * estás viendo, invertida.
+     */
+    fun placa(c: Context, estacion: Boolean, grande: Boolean, oscuro: Boolean): Bitmap = anillo(c, if (grande) 28f else if (estacion) 20f else 16f, estacion, grande, oscuro)
+
+    private fun anillo(c: Context, lado: Float, estacion: Boolean, invertido: Boolean, oscuro: Boolean): Bitmap = lienzo(c, lado + 4, lado + 4) { d ->
+        val tinta = if (oscuro) 0xFFFAFAFA.toInt() else 0xFF111114.toInt()
+        val fondo = if (oscuro) 0xFF0B0B0C.toInt() else 0xFFFFFFFF.toInt()
+        val cx = (lado + 4) / 2 * d; val r = lado / 2 * d
+        drawCircle(cx, cx, r + 1.4f * d, relleno(if (invertido) fondo else (fondo and 0x00FFFFFF) or 0xB3000000.toInt()))
+        drawCircle(cx, cx, r, relleno(tinta))
+        val grosor = if (lado < 12f) 1.8f * d else 2.6f * d
+        if (!invertido) drawCircle(cx, cx, r - grosor, relleno(fondo))
+        if (estacion && lado >= 16f) { val m = r * 0.34f; drawRoundRect(RectF(cx - m, cx - m, cx + m, cx + m), m * .35f, m * .35f, relleno(0xFFEE2B2B.toInt())) }
+        else if (invertido) drawCircle(cx, cx, r * 0.34f, relleno(fondo))
     }
 
-    /** Punto pequeño para los paraderos cuando el mapa está lejos. */
     /** Tu destino: disco blanco con borde oscuro y una bandera. */
     fun destino(c: Context): Bitmap = lienzo(c, 34f, 34f) { d ->
         drawCircle(17 * d, 18 * d, 15 * d, relleno(SOMBRA))
@@ -86,10 +84,8 @@ object IconosMapa {
         drawPath(bandera, relleno(0xFFFFFFFF.toInt()))
     }
 
-    fun punto(c: Context, estacion: Boolean, oscuro: Boolean): Bitmap = lienzo(c, 12f, 12f) { d ->
-        drawCircle(6 * d, 6 * d, 5.5f * d, relleno(if (oscuro) 0xFF0E0E10.toInt() else 0xFFFFFFFF.toInt()))
-        drawCircle(6 * d, 6 * d, 3.8f * d, relleno(if (estacion) 0xFFD7262C.toInt() else 0xFF2F6FC6.toInt()))
-    }
+    /** Una parada con el mapa lejos: el mismo anillo, pequeño. */
+    fun punto(c: Context, estacion: Boolean, oscuro: Boolean): Bitmap = anillo(c, if (estacion) 11f else 8f, estacion, false, oscuro)
 
     /**
      * Bus visto desde arriba, como los carros de Uber: el frente mira al norte y MapLibre lo gira con el rumbo.
@@ -148,7 +144,7 @@ object IconosMapa {
     /** Etiqueta con el código, debajo del bus. */
     fun etiqueta(c: Context, codigo: String, color: Int): Bitmap {
         val dm = c.resources.displayMetrics.density
-        val texto = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFFFFFFF.toInt(); textSize = 11.5f * dm; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val texto = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFFFFFFF.toInt(); textSize = 11.5f * dm; typeface = runCatching { androidx.core.content.res.ResourcesCompat.getFont(c, co.saerling.rutas.R.font.geist_mono_medium) }.getOrNull() ?: Typeface.MONOSPACE }
         val t = codigo.ifBlank { "Bus" }
         val w = texto.measureText(t) / dm + 14
         return lienzo(c, w + 2, 21f) { d ->

@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -151,20 +152,26 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     // El estado del feed en vivo sale de lo que ya se consulta (los buses o los paraderos cercanos); /health solo se
     // pide mientras ninguna de las dos lo trae.
     var feedParaderos by remember { mutableStateOf<Feed?>(null) }
-    LaunchedEffect(cerca) {
+    // Una sola consulta liviana trae las llegadas de los cinco paraderos más cercanos y las de tus guardados.
+    var llegadas by remember { mutableStateOf<Map<String, List<Arrival>>>(emptyMap()) }
+    val pedidos = cerca.orEmpty().take(5).map { it.id }
+    val idsGuardados = if (pedidos.isEmpty()) emptyList() else Guardados.paraderos.map { it.id }
+    LaunchedEffect(cerca == null) { if (cerca == null) salidas = null }
+    LaunchedEffect(pedidos, idsGuardados) {
         val lista = cerca?.take(5) ?: return@LaunchedEffect
-        salidas = null
+        val ids = (pedidos + idsGuardados).distinct().take(20)
+        if (ids.isEmpty()) { salidas = emptyList(); return@LaunchedEffect }
         while (true) {
             esperarSinTapa()
-            val detalles = kotlinx.coroutines.coroutineScope {
-                lista.map { s -> async { s to runCatching { Api.paradero(s.id) }.getOrNull() } }.map { it.await() }
+            runCatching { Api.llegadas(ids) }.onFailure { if (it is CancellationException) throw it }.onSuccess { r ->
+                feedParaderos = r.feed
+                val porId = r.stops.associate { it.id to it.arrivals }
+                llegadas = porId
+                salidas = lista.flatMap { s -> porId[s.id].orEmpty().map { s to it } }.filter { (it.second.minutes ?: 999) <= 60 }.groupBy { it.second.code }.values
+                    .map { g -> g.minWith(compareBy({ it.second.minutes ?: 999 }, { it.first.distanceM ?: 9e9 })) }
+                    .sortedWith(compareBy({ (it.first.distanceM ?: 0.0) / 80 + (it.second.minutes ?: 99) }))
             }
-            detalles.firstNotNullOfOrNull { it.second?.feed }?.let { feedParaderos = it }
-            val todas = detalles.flatMap { (s, d) -> d?.arrivals.orEmpty().map { s to it } }
-            salidas = todas.filter { (it.second.minutes ?: 999) <= 60 }.groupBy { it.second.code }.values
-                .map { g -> g.minWith(compareBy({ it.second.minutes ?: 999 }, { it.first.distanceM ?: 9e9 })) }
-                .sortedWith(compareBy({ (it.first.distanceM ?: 0.0) / 80 + (it.second.minutes ?: 99) }))
-            delay(45_000)
+            delay(if (salidas == null) 8_000 else 30_000)
         }
     }
     var feedSalud by remember { mutableStateOf<Feed?>(null) }
@@ -173,15 +180,17 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     val feed = vivos?.feed ?: feedParaderos ?: feedSalud
     val gpsApagado = Ubicacion.permiso && yo == null && !Ubicacion.gpsEncendido(ctx)
     val saludo = when (LocalTime.now().hour) { in 5..11 -> "Buenos días"; in 12..18 -> "Buenas tardes"; else -> "Buenas noches" }
+    // Lo que más importa al abrir: el próximo bus que sale cerca de ti.
+    val proximo = salidas?.filter { p -> p.second.minutes != null }?.minByOrNull { p -> p.second.minutes!! }
+    val lejos = centroMapa.let { c -> c != null && Ubicacion.enBogota(c.first, c.second) && (base == null || Ubicacion.metros(c, base) > 350) }
 
-    MapaConHoja(
-        asomo = 0.42f,
-        finLista = 120.dp,
-        // La barrita de la hoja escondida va encima de la barra de pestañas (y de la del viaje en curso, si hay).
-        margenAbajo = if (co.saerling.rutas.data.GuiaViaje.viaje != null) 158.dp else 82.dp,
-        resumen = "Paraderos y buses cerca",
+    MapaConPagina(
+        titulo = if (zona != null) "En esta zona" else "Cerca de ti",
+        finLista = FinLista,
+        // Los botones del mapa abierto van encima de la barra de pestañas (y de la del viaje en curso, si hay).
+        margenAbajo = if (co.saerling.rutas.data.GuiaViaje.viaje != null) SobreBarra + 72.dp else SobreBarra - BordeFlotante,
         fijo = bus?.let { b -> { TarjetaBus(b, siguiendo, { siguiendo = !siguiendo; Tacto.alternar(siguiendo) }, verRuta = b.routeId?.let { r -> { abrir(Capa.Ruta(r)) } }) { tocado = null } } },
-        mapa = { abajo, pedido ->
+        mapa = { pedido ->
             // La posición exacta solo aquí: un fix nuevo recompone el mapa, no la pestaña.
             val exacto = Ubicacion.actual?.takeIf { Ubicacion.enBogota(it.first, it.second) }
             Mapa(
@@ -197,43 +206,43 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                 alTocarBus = { tocado = it; Tacto.tic() },
                 resaltado = tocado,
                 seguir = null, seguirId = if (siguiendo) bus?.id else null,
-                abajo = abajo, pedido = pedido, centrarEn = exacto,
+                pedido = pedido, centrarEn = exacto,
             )
         },
         sobreMapa = {
-            val c = centroMapa
-            val lejos = c != null && Ubicacion.enBogota(c.first, c.second) && (base == null || Ubicacion.metros(c, base) > 350)
-            Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                // Capas del mapa, como los filtros de Google Maps.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CapaChip(Icons.Rounded.DirectionsBus, "Buses en vivo", CapasMapa.buses) { CapasMapa.buses = !CapasMapa.buses }
-                    CapaChip(Icons.Rounded.Traffic, "Tráfico", CapasMapa.trafico) { CapasMapa.trafico = !CapasMapa.trafico }
+            CapasDelMapa(sobreMapa = true)
+            AnimatedVisibility(lejos, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                ChipSel("Buscar en esta zona", false, Icons.Rounded.Search, sobreMapa = true) { Tacto.alternar(true); zona = centroMapa; cerca = null; centroMapa = null }
+            }
+        },
+        cabecera = {
+            item("saludo") {
+                Column(Modifier.padding(horizontal = Margen).padding(bottom = 16.dp)) {
+                    Text(saludo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Acento)
+                    if (proximo != null) TituloProximo(proximo.first, proximo.second, vivos?.buses.orEmpty(), feed?.live == true)
+                    else Text(if (zona != null) "Paraderos en esta zona" else "Rutas cerca de ti", style = LectorType.Display, color = LectorColors.Text, modifier = Modifier.padding(top = 6.dp).semantics { heading() })
                 }
-                AnimatedVisibility(lejos, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                    Row(Modifier.padding(top = 10.dp).clip(SuaveShape(20.dp)).background(LectorColors.Glass).border(1.dp, LectorColors.GlassBorder, SuaveShape(20.dp)).pressable { Tacto.alternar(true); zona = c; cerca = null; centroMapa = null }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Search, null, tint = LectorColors.Text, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Buscar paraderos en esta zona", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text)
-                    }
-                }
+            }
+            if (proximo != null) item("proximo") {
+                val (s, a) = proximo
+                val vivo = feed?.live == true && a.basis != "scheduled"
+                TarjetaProximo(
+                    codigoVisible(a.code, a.name), a.system, a.name.ifBlank { s.name }, a.minutes, vivo,
+                    if (vivo) "Estimado en vivo" else "Según horario", if (vivo) LectorColors.Bien else LectorColors.Muted,
+                    Modifier.padding(horizontal = Margen).padding(bottom = 12.dp), detalle = s.name,
+                    alTocar = { abrir(Capa.Paradero(s.id)) },
+                )
             }
         },
         contenido = {
-            item("saludo") {
-                Column(Modifier.padding(horizontal = Margen)) {
-                    Text(saludo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Acento)
-                    Spacer(Modifier.height(8.dp))
-                    // Como Plata: lo que más importa en grande, el próximo bus que sale cerca de ti.
-                    val proximo = salidas?.filter { p -> p.second.minutes != null }?.minByOrNull { p -> p.second.minutes!! }
-                    if (proximo != null) {
-                        ProximoBus(proximo.first, proximo.second, vivos?.buses.orEmpty(), feed?.live == true) { abrir(Capa.Paradero(proximo.first.id)) }
-                        Spacer(Modifier.height(12.dp))
-                    }
+            // Capas del mapa, a la mano bajo la tarjeta y también sobre el mapa abierto.
+            item("capas") { Box(Modifier.padding(horizontal = Margen).padding(top = 4.dp)) { CapasDelMapa(sobreMapa = false) } }
+            item("destino") {
+                Column(Modifier.padding(horizontal = Margen).padding(top = 4.dp)) {
                     // «¿Para dónde vas?»: abre Ir con el destino ya en edición (como la barra de Google Maps o Moovit).
                     BuscadorDestino { Planeador.editarDestino = true; abrir(Capa.IrA) }
                     AccesosDestino(abrir)
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         EstadoDatos(feed)
                         val n = vivos?.buses?.size
                         if (n != null && vivos?.feed?.live == true && n > 0) Pildora(Icons.Rounded.DirectionsBus, "$n buses cerca")
@@ -241,7 +250,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                 }
             }
             if (tuyas.isNotEmpty()) item("tuyas") {
-                Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 22.dp, color = Color(0xFFF2A33D).copy(alpha = 0.16f), onClick = { abrir(Capa.Novedades) }) {
+                Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 20.dp, color = Color(0xFFF2A33D).copy(alpha = 0.16f), onClick = { abrir(Capa.Novedades) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Warning, null, tint = Color(0xFFF2A33D), modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
@@ -262,19 +271,19 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
             item("vias") { ResumenVias(vivos?.traffic, novedades, incidCerca, { abrir(Capa.Vias) }) { abrir(Capa.Novedades) } }
             val sal = salidas
             if (base != null && cerca?.isNotEmpty() == true) {
-                item("sal-t") { Seccion("Salen cerca de ti") }
+                item("sal-t") { Parte("Salen cerca de ti") }
                 if (sal == null) item("sal-c") { CargandoFilas(3) }
                 else if (sal.isEmpty()) item("sal-v") { Text("No hay salidas en la próxima hora en los paraderos cercanos.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(horizontal = Margen)) }
                 else {
                     val (tm, sitp) = sal.partition { esTransMilenio(it.second.system) }
-                    if (sitp.isNotEmpty()) item("sal-sitp") { GrupoSalidas("SITP", colorSistema("zonal_urbano"), sitp, abrir) }
-                    if (tm.isNotEmpty()) item("sal-tm") { GrupoSalidas("TransMilenio y alimentadores", colorSistema("troncal"), tm, abrir) }
+                    if (sitp.isNotEmpty()) item("sal-sitp") { GrupoSalidas("SITP", colorSistema("zonal_urbano"), sitp, feedParaderos?.live == true, abrir) }
+                    if (tm.isNotEmpty()) item("sal-tm") { GrupoSalidas("TransMilenio y alimentadores", colorSistema("troncal"), tm, feedParaderos?.live == true, abrir) }
                 }
             }
             // Sin nada guardado, lo que más sirve es guardar el paradero donde estás: así sus buses salen aquí al abrir la app.
             val masCerca = cerca?.firstOrNull()
             if (Guardados.paraderos.isEmpty() && masCerca != null && zona == null) item("primero") {
-                Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 10.dp), radio = 24.dp) {
+                Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 10.dp), radio = 20.dp) {
                     Text("Guarda tu paradero de siempre", style = LectorType.Section, color = LectorColors.Text)
                     Text("Así ves sus próximos buses apenas abres la app, sin buscarlo.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 4.dp))
                     Spacer(Modifier.height(12.dp))
@@ -288,7 +297,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                 item("guardados") {
                     // Perezosa: con muchos guardados solo se componen (y consultan) los que se ven.
                     LazyRow(contentPadding = PaddingValues(horizontal = Margen), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        itemsIndexed(Guardados.paraderos, key = { i, g -> "g$i-${g.id}" }) { _, g -> TarjetaGuardado(g) { abrir(Capa.Paradero(g.id)) } }
+                        itemsIndexed(Guardados.paraderos, key = { i, g -> "g$i-${g.id}" }) { _, g -> TarjetaGuardado(g, llegadas[g.id], feedParaderos?.live == true) { abrir(Capa.Paradero(g.id)) } }
                     }
                 }
             }
@@ -320,7 +329,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
                 cerca == null -> item("cargando") { Seccion(if (zona != null) "En esta zona" else "Paraderos cerca"); CargandoFilas() }
                 cerca!!.isEmpty() -> item("vacio") { Vacio("No hay paraderos aquí", "Prueba moviendo el mapa.") }
                 else -> {
-                    item("lista-t") { Seccion(if (zona != null) "Paraderos en esta zona" else "Paraderos cerca") }
+                    item("lista-t") { Parte(if (zona != null) "Paraderos en esta zona" else "Paraderos cerca") }
                     itemsIndexed(cerca.orEmpty(), key = { i, x -> "c$i-" + x.id }) { _, s -> FilaParadero(s, { abrir(Capa.Paradero(s.id)) }, Modifier.revelar("c" + s.id)) }
                 }
             }
@@ -329,29 +338,33 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
 }
 
 /**
- * El próximo bus que sale cerca, en grande (estilo de Plata): la frase en serif, los minutos con aire y, si su
- * posición va en vivo, a qué distancia viene y a qué velocidad. Un toque abre su paradero.
+ * La frase que abre Cerca: qué bus llega y en cuánto, en serif, y debajo hacia dónde va, desde dónde se toma y, si su
+ * posición va en vivo, a qué distancia viene y a qué velocidad.
  */
 @Composable
-private fun ProximoBus(s: Stop, a: Arrival, buses: List<Bus>, feedVivo: Boolean, alTocar: () -> Unit) {
-    val codigo = codigoVisible(a.code, a.name)
+private fun TituloProximo(s: Stop, a: Arrival, buses: List<Bus>, feedVivo: Boolean) {
     // Mismo criterio que el paradero: en vivo solo si el feed lo está y la llegada no es de horario.
     val vivo = feedVivo && a.basis != "scheduled"
     val bus = if (!vivo) null else buses.filter { b -> b.code == a.code }.minByOrNull { b -> metrosEntre(b.lat to b.lon, s.lat to s.lon) }
         ?.takeIf { b -> metrosEntre(b.lat to b.lon, s.lat to s.lon) < 8000 }
-    Row(Modifier.fillMaxWidth().clip(SuaveShape(18.dp)).pressable { Tacto.tic(); alTocar() }.padding(vertical = 2.dp), verticalAlignment = Alignment.Bottom) {
-        Column(Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(fraseSerif("Tu $codigo ", "llega en"), style = LectorType.Serif.copy(fontSize = 25.sp, lineHeight = 28.sp), color = LectorColors.Text, maxLines = 2)
-            Text(listOfNotNull(a.name.takeIf { it.isNotBlank() }?.let { "Hacia $it" }, s.name, s.distanceM?.let { m -> "${(m / 80).toInt().coerceAtLeast(1)} min a pie" }).joinToString(" · "),
-                style = LectorType.Label, color = LectorColors.Muted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
-            val extra = bus?.let { b ->
-                val m = metrosEntre(b.lat to b.lon, s.lat to s.lon)
-                listOfNotNull(if (m < 1000) "a ${(m / 10).toInt() * 10} m" else "a ${"%.1f".format(m / 1000).replace('.', ',')} km", b.kmh?.takeIf { k -> k >= 1 }?.let { k -> "${k.toInt()} km/h" }).joinToString(" · ")
-            }
-            EstadoPunto(listOfNotNull(if (vivo) "en vivo" else "según horario", extra).joinToString(" · "), if (vivo) LectorColors.Bien else LectorColors.Muted, Modifier.padding(top = 3.dp))
-        }
-        val min = a.minutes ?: 0
-        DatoGrande(if (min <= 0) "Ya" else "$min", if (min <= 0) "" else "min", tam = 50.sp)
+    val min = a.minutes ?: 0
+    Text(fraseSerif("Tu ${codigoVisible(a.code, a.name)} llega ", if (min <= 0) "ya" else "en $min min"), style = LectorType.Display, color = LectorColors.Text,
+        maxLines = 2, modifier = Modifier.padding(top = 6.dp).semantics { heading() })
+    val camino = listOfNotNull(a.name.takeIf { it.isNotBlank() }?.let { "Hacia $it" }, s.name, s.distanceM?.let { m -> "${(m / 80).toInt().coerceAtLeast(1)} min a pie" }).joinToString(", ")
+    val viene = bus?.let { b ->
+        val m = metrosEntre(b.lat to b.lon, s.lat to s.lon)
+        val donde = if (m < 1000) "a ${(m / 10).toInt() * 10} m" else "a ${"%.1f".format(m / 1000).replace('.', ',')} km"
+        b.kmh?.takeIf { k -> k >= 1 }?.let { k -> "$donde y ${k.toInt()} km/h" } ?: donde
+    }
+    Text("$camino. ${if (vivo) listOfNotNull("En vivo", viene).joinToString(", ") else "Según horario"}.", style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 6.dp))
+}
+
+/** Lo que se pinta sobre el mapa: buses en vivo y tráfico. */
+@Composable
+private fun CapasDelMapa(sobreMapa: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChipSel("Buses en vivo", CapasMapa.buses, Icons.Rounded.DirectionsBus, sobreMapa) { CapasMapa.buses = !CapasMapa.buses }
+        ChipSel("Tráfico", CapasMapa.trafico, Icons.Rounded.Traffic, sobreMapa) { CapasMapa.trafico = !CapasMapa.trafico }
     }
 }
 
@@ -360,7 +373,7 @@ private fun ProximoBus(s: Stop, a: Arrival, buses: List<Bus>, feedVivo: Boolean,
 private fun BuscadorDestino(alTocar: () -> Unit) {
     val forma = SuaveShape(26.dp)
     Row(
-        Modifier.fillMaxWidth().height(52.dp).clip(forma).background(LectorColors.Card).border(1.dp, LectorColors.Linea, forma)
+        Modifier.fillMaxWidth().height(48.dp).clip(forma).background(LectorColors.Card).border(1.dp, LectorColors.Linea, forma)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .pressable { Tacto.tic(); alTocar() }.padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -379,43 +392,10 @@ private fun AccesosDestino(abrir: (Capa) -> Unit) {
     val recientes = Guardados.recientes.filter { r -> r.id != casa?.id && r.id != trabajo?.id }.take(3)
     if (casa == null && trabajo == null && recientes.isEmpty()) return
     fun ir(p: Place) { Tacto.tic(); Planeador.hasta = p; abrir(Capa.IrA) }
-    Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        casa?.let { c -> ChipDestino(Icons.Rounded.Home, "Casa") { ir(c) } }
-        trabajo?.let { t -> ChipDestino(Icons.Rounded.Work, "Trabajo") { ir(t) } }
-        recientes.forEach { r -> ChipDestino(Icons.Rounded.History, r.name) { ir(r) } }
-    }
-}
-
-@Composable
-private fun ChipDestino(icono: ImageVector, texto: String, onClick: () -> Unit) {
-    val forma = SuaveShape(16.dp)
-    Row(
-        Modifier.clip(forma).background(LectorColors.Card).border(1.dp, LectorColors.Linea, forma)
-            .semantics(mergeDescendants = true) { role = Role.Button }
-            .pressable(onClick).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icono, null, tint = LectorColors.Muted, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(texto, style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
-    }
-}
-
-@Composable
-private fun CapaChip(icono: ImageVector, texto: String, activo: Boolean, onClick: () -> Unit) {
-    val (relleno, sobre) = rellenoActivo()
-    val fondo by androidx.compose.animation.animateColorAsState(if (activo) relleno else LectorColors.Glass, label = "capa")
-    Row(
-        Modifier.clip(SuaveShape(18.dp)).background(fondo).border(1.dp, if (activo) sobre.copy(alpha = 0.22f) else LectorColors.GlassBorder, SuaveShape(18.dp))
-            .pressable { Tacto.alternar(!activo); onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val c = if (activo) sobre else LectorColors.Muted
-        Icon(icono, null, tint = c, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(texto, style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = c)
+    Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        casa?.let { c -> ChipSel("Casa", false, Icons.Rounded.Home) { ir(c) } }
+        trabajo?.let { t -> ChipSel("Trabajo", false, Icons.Rounded.Work) { ir(t) } }
+        recientes.forEach { r -> ChipSel(r.name.let { n -> if (n.length > 24) n.take(23) + "…" else n }, false, Icons.Rounded.History) { ir(r) } }
     }
 }
 
@@ -430,9 +410,9 @@ private fun Pildora(icono: ImageVector, texto: String) {
 
 /** Un grupo de salidas (SITP o TransMilenio): cada ruta una vez, con el paradero donde tomarla y cuánto falta. */
 @Composable
-private fun GrupoSalidas(titulo: String, color: Color, lista: List<Pair<Stop, Arrival>>, abrir: (Capa) -> Unit) {
+private fun GrupoSalidas(titulo: String, color: Color, lista: List<Pair<Stop, Arrival>>, feedVivo: Boolean, abrir: (Capa) -> Unit) {
     var todas by remember { mutableStateOf(false) }
-    Tarjeta(Modifier.padding(horizontal = Margen).padding(bottom = 10.dp), radio = 24.dp) {
+    Tarjeta(Modifier.padding(horizontal = Margen).padding(bottom = 10.dp), radio = 20.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(10.dp).clip(SuaveShape(5.dp)).background(color))
             Spacer(Modifier.width(8.dp))
@@ -448,10 +428,10 @@ private fun GrupoSalidas(titulo: String, color: Color, lista: List<Pair<Stop, Ar
                     Text(a.name.ifBlank { a.code }, style = LectorType.Body.copy(fontWeight = FontWeight.Medium), color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text(listOfNotNull(s.name, s.distanceM?.let { "${(it / 80).toInt().coerceAtLeast(1)} min a pie" }).joinToString(" · "), style = LectorType.Label, color = LectorColors.Muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
-                Minutos(a)
+                Minutos(a, feedVivo)
             }
         }
-        if (lista.size > 5) Text(if (todas) "Ver menos" else "Ver las ${lista.size}", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+        if (lista.size > 5) Text(if (todas) "Ver menos" else "Ver las ${lista.size}", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Acento,
             modifier = Modifier.padding(top = 4.dp).clip(SuaveShape(10.dp)).pressable { todas = !todas }.padding(vertical = 6.dp))
     }
 }
@@ -460,7 +440,7 @@ private fun GrupoSalidas(titulo: String, color: Color, lista: List<Pair<Stop, Ar
 @Composable
 fun EsperasActivas() {
     val ctx = LocalContext.current
-    Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 22.dp, color = LectorColors.CardHigh) {
+    Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 20.dp, color = LectorColors.CardHigh) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.NotificationsActive, null, tint = androidx.compose.material3.MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
@@ -484,7 +464,7 @@ fun EsperasActivas() {
 /** Cómo están las vías alrededor: tráfico medido con los buses y novedades del servicio. */
 @Composable
 private fun ResumenVias(t: TraficoZona?, novedades: Int, incidentes: List<Incidente>, abrirVias: () -> Unit, abrirNovedades: () -> Unit) {
-    Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 10.dp), radio = 22.dp, onClick = abrirVias) {
+    Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 10.dp), radio = 20.dp, onClick = abrirVias) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val nivel = t?.level
             Box(Modifier.size(36.dp).clip(SuaveShape(12.dp)).background(colorTrafico(nivel).copy(alpha = 0.18f)), Alignment.Center) {
@@ -521,7 +501,7 @@ private fun ResumenVias(t: TraficoZona?, novedades: Int, incidentes: List<Incide
 private fun AccesoTarjeta(onClick: () -> Unit) {
     val saldo = UltimoSaldo.saldo
     Row(
-        Modifier.padding(horizontal = Margen).padding(top = 14.dp).fillMaxWidth().clip(SuaveShape(22.dp)).background(LectorColors.Card)
+        Modifier.padding(horizontal = Margen).padding(top = 14.dp).fillMaxWidth().clip(SuaveShape(20.dp)).background(LectorColors.Card)
             .pressable(onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -546,17 +526,15 @@ private fun EstadoDatos(feed: Feed?) {
 }
 
 @Composable
-private fun TarjetaGuardado(g: ParaderoGuardado, onClick: () -> Unit) {
-    var detalle by remember { mutableStateOf<StopDetail?>(null) }
-    LaunchedEffect(g.id) { while (true) { esperarSinTapa(); runCatching { Api.paradero(g.id) }.onSuccess { detalle = it }; delay(30_000) } }
+private fun TarjetaGuardado(g: ParaderoGuardado, llegadas: List<Arrival>?, feedVivo: Boolean, onClick: () -> Unit) {
     Tarjeta(Modifier.width(220.dp), onClick = onClick) {
         Text(g.nombre, style = LectorType.Section, color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Spacer(Modifier.height(10.dp))
-        val proximos = detalle?.arrivals.orEmpty().take(2)
-        if (proximos.isEmpty()) Text(if (detalle == null) "Cargando…" else "Sin buses próximos", style = LectorType.Label, color = LectorColors.Muted)
+        val proximos = llegadas.orEmpty().take(2)
+        if (proximos.isEmpty()) Text(if (llegadas == null) "Cargando…" else "Sin buses próximos", style = LectorType.Label, color = LectorColors.Muted)
         proximos.forEach { a ->
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Insignia(codigoVisible(a.code, a.name), a.system); Spacer(Modifier.weight(1f)); Minutos(a)
+                Insignia(codigoVisible(a.code, a.name), a.system); Spacer(Modifier.weight(1f)); Minutos(a, feedVivo)
             }
         }
     }
@@ -598,7 +576,9 @@ fun IrScreen(abrir: (Capa) -> Unit) {
     var lugares by remember { mutableStateOf<List<Place>?>(null) }
     var cargando by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
-    val origen = Planeador.desde?.let { it.lat to it.lon } ?: Ubicacion.actual
+    // La posición a ~15 m: cada lectura del GPS ya no recompone la pestaña entera.
+    val aqui by remember { derivedStateOf { Ubicacion.actual?.let(::aCuadricula) } }
+    val origen = Planeador.desde?.let { it.lat to it.lon } ?: aqui
     val escena = rememberCoroutineScope()
 
     LaunchedEffect(texto) {
@@ -668,7 +648,7 @@ fun IrScreen(abrir: (Capa) -> Unit) {
 
     PaginaPestana("Ir", "¿A dónde vas?") {
         item("campos") {
-            Tarjeta(Modifier.padding(horizontal = Margen), radio = 26.dp) {
+            Tarjeta(Modifier.padding(horizontal = Margen), radio = 20.dp) {
                 CampoRuta(Icons.Rounded.MyLocation, "Desde", Planeador.desde?.name ?: "Tu ubicación", editando == "desde") { editando = if (editando == "desde") null else "desde" }
                 Box(Modifier.padding(start = 40.dp, top = 4.dp, bottom = 4.dp).fillMaxWidth().height(1.dp).background(LectorColors.Linea))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -688,7 +668,7 @@ fun IrScreen(abrir: (Capa) -> Unit) {
                 }
             }
             if (texto.trim().length < 2) {
-                if (e == "desde" && Ubicacion.actual != null) item("yo") { FilaLugar(Icons.Rounded.MyLocation, "Tu ubicación", null) { Planeador.desde = null; editando = null } }
+                if (e == "desde" && aqui != null) item("yo") { FilaLugar(Icons.Rounded.MyLocation, "Tu ubicación", null) { Planeador.desde = null; editando = null } }
                 if (e == "desde" || e == "hasta") {
                     item("casa") { val c = Guardados.casa; FilaLugar(Icons.Rounded.Home, c?.name ?: "Agrega tu casa", if (c != null) "Casa" else null) { if (c != null) elegir(c, e) else editando = "casa" } }
                     item("trabajo") { val t = Guardados.trabajo; FilaLugar(Icons.Rounded.Work, t?.name ?: "Agrega tu trabajo", if (t != null) "Trabajo" else null) { if (t != null) elegir(t, e) else editando = "trabajo" } }
@@ -752,7 +732,6 @@ fun IrScreen(abrir: (Capa) -> Unit) {
                             Box(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Margen).padding(top = 18.dp)) {
                                 co.saerling.rutas.fx.SegmentadoDeslizante(
                                     listOf("Mejor", "Más rápido", "Menos a pie", "Menos transbordos"), Planeador.orden, { Tacto.tic(); Planeador.orden = it },
-                                    // Gris iluminado en oscuro, nunca la pastilla casi blanca del acento monocromo.
                                     color = rellenoActivo().first,
                                 )
                             }
@@ -777,7 +756,7 @@ fun IrScreen(abrir: (Capa) -> Unit) {
                     r.walk?.let { w -> item("pie") { TarjetaViaje(w, false) { abrir(Capa.Viaje(w)) } } }
                     if (r.next != null) item("mas") {
                         Box(Modifier.fillMaxWidth().padding(top = 10.dp), Alignment.Center) {
-                            if (Planeador.cargandoMas) co.saerling.rutas.fx.Girador(color = androidx.compose.material3.MaterialTheme.colorScheme.primary)
+                            if (Planeador.cargandoMas) IndicadorCarga(color = LectorColors.Text)
                             else BotonExpresivo("Ver más opciones", Icons.Rounded.ExpandMore, { cargarMas() }, estilo = EstiloBoton.TONAL)
                         }
                     }
@@ -892,7 +871,7 @@ private fun FilaPorTomar(lista: List<Pair<Leg, Itinerary>>, abrir: (Itinerary) -
         lista.take(10).forEach { (l, x) ->
             val faltan = minutosHasta(l.start)
             val caminar = x.legs.takeWhile { it.mode != "transit" }.sumOf { it.minutes }
-            Tarjeta(Modifier.width(170.dp), radio = 22.dp, onClick = { abrir(x) }) {
+            Tarjeta(Modifier.width(170.dp), radio = 20.dp, onClick = { abrir(x) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Insignia(codigoVisible(l.code, l.headsign), l.system, grande = true)
                     Spacer(Modifier.weight(1f))
@@ -933,7 +912,7 @@ fun minutosHasta(iso: String): Int {
 @Composable
 fun TarjetaViaje(it: Itinerary, rapida: Boolean, modifier: Modifier = Modifier, siguientes: List<Itinerary> = emptyList(), etiquetas: List<String> = emptyList(), onClick: () -> Unit) {
     val primero = it.legs.firstOrNull { l -> l.mode == "transit" }
-    Tarjeta(modifier.padding(horizontal = Margen, vertical = 5.dp).then(if (co.saerling.rutas.fx.fxOn("tilt")) Modifier.inclinar(4f) else Modifier).then(if (rapida) Modifier.border(1.dp, LectorColors.Text, SuaveShape(22.dp)) else Modifier), radio = 22.dp, onClick = onClick) {
+    Tarjeta(modifier.padding(horizontal = Margen, vertical = 5.dp).then(if (co.saerling.rutas.fx.fxOn("tilt")) Modifier.inclinar(4f) else Modifier).then(if (rapida) Modifier.border(1.dp, LectorColors.Text, SuaveShape(20.dp)) else Modifier), radio = 20.dp, onClick = onClick) {
         if (etiquetas.isNotEmpty()) {
             Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 etiquetas.forEach { e ->
@@ -1073,6 +1052,18 @@ fun nombreSistema(s: String?) = when (s) {
 
 @Composable
 fun GuardadosScreen(abrir: (Capa) -> Unit) {
+    // Una consulta liviana para todos los paraderos guardados, no una completa por cada uno.
+    val ids = Guardados.paraderos.map { it.id }
+    var llegadas by remember { mutableStateOf<Llegadas?>(null) }
+    LaunchedEffect(ids) {
+        if (ids.isEmpty()) return@LaunchedEffect
+        while (true) {
+            esperarSinTapa()
+            runCatching { ids.chunked(20).map { Api.llegadas(it) } }.onFailure { if (it is CancellationException) throw it }
+                .onSuccess { r -> llegadas = Llegadas(r.first().feed, r.flatMap { it.stops }) }
+            delay(30_000)
+        }
+    }
     PaginaPestana("Guardados") {
         val hayGuardados = Guardados.paraderos.isNotEmpty() || Guardados.rutas.isNotEmpty() || Guardados.casa != null || Guardados.trabajo != null
         if (Guardados.paraderos.isEmpty() && Guardados.rutas.isEmpty() && Guardados.casa == null && Guardados.trabajo == null) {
@@ -1085,7 +1076,7 @@ fun GuardadosScreen(abrir: (Capa) -> Unit) {
         }
         if (Guardados.paraderos.isNotEmpty()) item("pt") { Seccion("Paraderos · próximos buses") }
         itemsIndexed(Guardados.paraderos, key = { i, x -> "p$i-" + x.id }) { _, g ->
-            ParaderoConBuses(g, Modifier.revelar("gp" + g.id), { abrir(Capa.Paradero(g.id)) }) {
+            ParaderoConBuses(g, llegadas?.let { l -> l.stops.firstOrNull { it.id == g.id }?.arrivals.orEmpty() }, llegadas?.feed?.live == true, Modifier.revelar("gp" + g.id), { abrir(Capa.Paradero(g.id)) }) {
                 Guardados.quitarParadero(g.id); Avisos.mostrar("Quitado de guardados", "Deshacer") { Guardados.devolver(g) }
             }
         }
@@ -1120,9 +1111,7 @@ private fun FilaQuitable(icono: ImageVector, titulo: String, detalle: String, on
 
 /** Paradero guardado con sus próximos buses en vivo (se actualiza cada 30 s mientras se ve). */
 @Composable
-private fun ParaderoConBuses(g: ParaderoGuardado, modifier: Modifier, onClick: () -> Unit, alQuitar: () -> Unit) {
-    var detalle by remember { mutableStateOf<StopDetail?>(null) }
-    LaunchedEffect(g.id) { while (true) { co.saerling.rutas.data.Visible.esperar(); runCatching { Api.paradero(g.id) }.onSuccess { detalle = it }; delay(30_000) } }
+private fun ParaderoConBuses(g: ParaderoGuardado, llegadas: List<Arrival>?, feedVivo: Boolean, modifier: Modifier, onClick: () -> Unit, alQuitar: () -> Unit) {
     Quitable(alQuitar = alQuitar, modifier = modifier.padding(horizontal = Margen).padding(bottom = 10.dp), slab = false) {
         Tarjeta(Modifier, onClick = onClick) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1131,14 +1120,14 @@ private fun ParaderoConBuses(g: ParaderoGuardado, modifier: Modifier, onClick: (
                 Text(g.nombre, style = LectorType.Section, color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
             Spacer(Modifier.height(8.dp))
-            val proximos = detalle?.arrivals.orEmpty().distinctBy { it.code }.take(4)
-            if (proximos.isEmpty()) Text(if (detalle == null) "Cargando…" else "Sin buses próximos", style = LectorType.Label, color = LectorColors.Muted)
+            val proximos = llegadas.orEmpty().distinctBy { it.code }.take(4)
+            if (proximos.isEmpty()) Text(if (llegadas == null) "Cargando…" else "Sin buses próximos", style = LectorType.Label, color = LectorColors.Muted)
             proximos.forEach { a ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.widthIn(min = 52.dp)) { Insignia(codigoVisible(a.code, a.name), a.system) }
                     Spacer(Modifier.width(8.dp))
                     Text(a.name, style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.weight(1f), maxLines = 1)
-                    Minutos(a)
+                    Minutos(a, feedVivo)
                 }
             }
         }
@@ -1203,7 +1192,7 @@ fun AjustesScreen(abrir: (Capa) -> Unit) {
         }
         if (verOffline) item("m") { Seccion("Mapa sin conexión") }
         if (verOffline) item("offline") {
-            Tarjeta(Modifier.padding(horizontal = Margen), radio = 24.dp) {
+            Tarjeta(Modifier.padding(horizontal = Margen), radio = 20.dp) {
                 Text("Descarga el mapa de Bogotá para verlo sin datos: en túneles, estaciones o cuando se acaba el plan.", style = LectorType.Body, color = LectorColors.Muted)
                 Spacer(Modifier.height(14.dp))
                 when (val e = MapaOffline.estado) {
