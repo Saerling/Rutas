@@ -149,6 +149,7 @@ fun Mapa(
             // Mientras carga, el fondo del tema (antes salía un gris claro que destellaba en modo oscuro).
             .foregroundLoadColor(LectorColors.Bg.toArgb())).apply {
             onCreate(null)
+            sinEstiron(this)
             getMapAsync { m ->
                 // Inclinar con dos dedos (como en Paradero): los edificios salen en 3D y los buses se ven de lado.
                 m.uiSettings.apply { isCompassEnabled = false; isRotateGesturesEnabled = false; isTiltGesturesEnabled = true; isAttributionEnabled = false; isLogoEnabled = false }
@@ -235,6 +236,8 @@ fun Mapa(
         // Mientras carga el estilo nuevo nadie toca el viejo (MapLibre lanza error si se usa uno reemplazado).
         estilo = null
         m.setStyle(Style.Builder().fromUri(url)) { s ->
+            // Sin el fundido de 300 ms de las etiquetas: con buses moviéndose, ese fundido dejaba el mapa dibujando sin parar.
+            s.transition = org.maplibre.android.style.layers.TransitionOptions(0L, 0L, false)
             s.addSource(GeoJsonSource("tramos"))
             s.addSource(GeoJsonSource("puntos"))
             s.addSource(GeoJsonSource("buses"))
@@ -406,8 +409,9 @@ fun Mapa(
             val intervalo = when {
                 quieto -> BusesEnMovimiento.QUIETO_MS
                 zoomAhora < 13.0 -> BusesEnMovimiento.CUADRO_LEJOS_MS
-                // En su tarjeta pequeña un bus avanza menos de un punto por cuadro: con 5 por segundo se ve igual.
-                ahorro || entorno?.enTarjeta?.value == true -> BusesEnMovimiento.CUADRO_LEJOS_MS
+                // En su tarjeta pequeña un bus avanza un par de puntos por cuadro: tres por segundo bastan.
+                entorno?.enTarjeta?.value == true -> 350L
+                ahorro -> BusesEnMovimiento.CUADRO_LEJOS_MS
                 vistos > BusesEnMovimiento.MUCHOS -> BusesEnMovimiento.CUADRO_LLENO_MS
                 else -> BusesEnMovimiento.CUADRO_MS
             }
@@ -603,4 +607,27 @@ fun colorIncidente(tipo: String, magnitud: Int): Color = when (tipo) {
 /** Hay una página a pantalla completa encima del mapa (lo pone RutasApp): el bucle de buses se detiene mientras tanto. */
 object TapaMapa {
     var activa by androidx.compose.runtime.mutableStateOf(false)
+}
+
+/**
+ * Al cambiar de tamaño, Android estira el último dibujo del mapa hasta que llega el nuevo. Aquí ese dibujo se deja en su
+ * escala y centrado, y se quita el ajuste en el mismo cuadro en que llega el del tamaño nuevo: el cambio no se nota.
+ */
+private fun sinEstiron(vista: android.view.ViewGroup) {
+    val textura = (0 until vista.childCount).map { vista.getChildAt(it) }.filterIsInstance<android.view.TextureView>().firstOrNull() ?: return
+    val suyo = textura.surfaceTextureListener ?: return
+    textura.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+        var ancho = 0; var alto = 0; var ajustado = false
+        override fun onSurfaceTextureAvailable(s: android.graphics.SurfaceTexture, w: Int, h: Int) { ancho = w; alto = h; suyo.onSurfaceTextureAvailable(s, w, h) }
+        override fun onSurfaceTextureSizeChanged(s: android.graphics.SurfaceTexture, w: Int, h: Int) {
+            // Si aún no llega el dibujo del cambio anterior, lo que se ve sigue siendo del tamaño de antes.
+            if (ancho > 0 && alto > 0 && w > 0 && h > 0) {
+                textura.setTransform(android.graphics.Matrix().apply { setScale(ancho.toFloat() / w, alto.toFloat() / h, w / 2f, h / 2f) }); ajustado = true
+            }
+            suyo.onSurfaceTextureSizeChanged(s, w, h)
+        }
+        override fun onSurfaceTextureDestroyed(s: android.graphics.SurfaceTexture): Boolean { soltar(); return suyo.onSurfaceTextureDestroyed(s) }
+        override fun onSurfaceTextureUpdated(s: android.graphics.SurfaceTexture) { if (ajustado) soltar(); suyo.onSurfaceTextureUpdated(s) }
+        private fun soltar() { ancho = textura.width; alto = textura.height; ajustado = false; textura.setTransform(null) }
+    }
 }

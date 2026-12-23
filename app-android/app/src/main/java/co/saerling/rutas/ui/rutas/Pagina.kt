@@ -90,7 +90,11 @@ fun VeloEstado(visible: Boolean, modifier: Modifier = Modifier, extra: Dp = 14.d
  * tarjeta pequeña (ahí los buses se mueven a menos cuadros por segundo). [margenAltoPx]: lo que la tarjeta esconde
  * arriba y abajo del mapa, para que el encuadre quepa en ella.
  */
-class EntornoMapa(val aLaVista: State<Boolean>, val enTarjeta: State<Boolean>, val margenAltoPx: Int, val margenAnchoPx: Int)
+class EntornoMapa(val aLaVista: State<Boolean>, val enTarjeta: State<Boolean>, private val altoPx: Int, private val anchoPx: Int, val chico: State<Boolean>) {
+    /** Cuando el mapa ya mide lo que la tarjeta ([chico]) no hay nada escondido. */
+    val margenAltoPx get() = if (chico.value) 0 else altoPx
+    val margenAnchoPx get() = if (chico.value) 0 else anchoPx
+}
 val LocalEntornoMapa = staticCompositionLocalOf<EntornoMapa?> { null }
 
 /** El mapa de una página: en su tarjeta o abierto a pantalla completa. */
@@ -143,9 +147,13 @@ fun MapaConPagina(
     var pedido by remember { mutableIntStateOf(0) }
     var altoFijo by remember { mutableIntStateOf(0) }
     val abre = remember { Animatable(if (grande) 1f else 0f) }
+    // Cerrado, el mapa se dibuja del tamaño de la tarjeta (la cuarta parte de los puntos); solo abierto llena la pantalla.
+    val chico = remember { mutableStateOf(!grande) }
     LaunchedEffect(grande) {
         val a = if (grande) 1f else 0f
+        if (grande) chico.value = false
         if (Mov.reducido) abre.snapTo(a) else abre.animateTo(a, spring(dampingRatio = 0.9f, stiffness = 360f, visibilityThreshold = 0.001f))
+        if (!grande) chico.value = true
     }
     // Solo la página visible: la de Cerca sigue compuesta bajo las demás y no debe ganarles el «atrás».
     BackHandler(grande && (onBack != null || !TapaMapa.activa)) { estado.mapaGrande = false }
@@ -160,7 +168,7 @@ fun MapaConPagina(
         val hueco = remember(lista) { derivedStateOf { lista.layoutInfo.visibleItemsInfo.firstOrNull { it.key == HUECO_MAPA }?.offset } }
         val aLaVista = remember(lista) { derivedStateOf { abre.value > 0f || hueco.value != null || lista.layoutInfo.totalItemsCount == 0 } }
         val enTarjeta = remember { derivedStateOf { abre.value < 0.5f } }
-        val entorno = remember(altoPx, anchoPx) { EntornoMapa(aLaVista, enTarjeta, (altoPx - tarjetaPx) / 2, margenPx) }
+        val entorno = remember(altoPx, anchoPx) { EntornoMapa(aLaVista, enTarjeta, (altoPx - tarjetaPx) / 2, margenPx, chico) }
 
         // Sin el estirón del final de la lista: la tarjeta del mapa va por encima de ella y se separarían.
         CompositionLocalProvider(androidx.compose.foundation.LocalOverscrollConfiguration provides null) {
@@ -187,10 +195,12 @@ fun MapaConPagina(
                 clip = true
             },
         ) {
-            // El mapa siempre mide la pantalla entera y la tarjeta es una ventana a su centro: al crecer no se rehace.
+            // El mapa cambia de tamaño una sola vez (al empezar a crecer y al terminar de cerrarse); durante la animación
+            // la tarjeta es una ventana a su centro, así que no se rehace en cada cuadro.
             Box(Modifier.layout { medible, c ->
-                val p = medible.measure(Constraints.fixed(anchoPx, altoPx))
-                layout(c.maxWidth, c.maxHeight) { p.place((c.maxWidth - anchoPx) / 2, (c.maxHeight - altoPx) / 2) }
+                val w = if (chico.value) anchoPx - margenPx * 2 else anchoPx; val h = if (chico.value) tarjetaPx else altoPx
+                val p = medible.measure(Constraints.fixed(w, h))
+                layout(c.maxWidth, c.maxHeight) { p.place((c.maxWidth - w) / 2, (c.maxHeight - h) / 2) }
             }) { CompositionLocalProvider(LocalEntornoMapa provides entorno) { mapa(pedido) } }
             if (!grande) {
                 // La tarjeta entera es un botón; deslizar sobre ella mueve la página, no el mapa.

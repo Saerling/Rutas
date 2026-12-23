@@ -124,12 +124,19 @@ foto("2-cerca-60s")
 with open(f"{salida}/gps.txt", "w") as f:
     f.write("\n".join(l for l in sh("dumpsys location").splitlines() if PKG in l or "Request[" in l))
 
-# Una ruta abierta.
+# El mapa de la tarjeta crece y vuelve (solo en las versiones que lo tienen): queda en video para revisarlo.
+grab = subprocess.Popen(["adb", "shell", "screenrecord --time-limit 25 --size 540x1200 /sdcard/v.mp4"])
+time.sleep(2); m["abrio_mapa"] = tocar("Ver en el mapa", intentos=1); time.sleep(4); foto("7-mapa")
+if m["abrio_mapa"]:
+    sh("input keyevent 4")
+time.sleep(3); foto("8-mapa-cerrado"); grab.wait(); adb("pull", "/sdcard/v.mp4", f"{salida}/mapa.mp4")
+
+# La página de una ruta.
 m["abrio_buscar"] = tocar("Buscar", exacto=True)
 time.sleep(3)
 tocar("Paradero, ruta", "paradero o ruta", "Busca", intentos=2); time.sleep(1)
-sh("input text B10"); time.sleep(5); sh("input keyevent 4"); time.sleep(2); foto("3-buscar")
-m["abrio_ruta"] = tocar("Portal", "B10")
+sh("input text B10"); time.sleep(6); foto("3-buscar")
+m["abrio_ruta"] = tocar("Portal Norte", "Troncal")
 time.sleep(15); foto("4-ruta")
 m["ruta"] = tramo("ruta", uid)
 foto("5-ruta-60s")
@@ -142,7 +149,7 @@ for _ in range(4):
 sh(f"am start -n {PKG}/.MainActivity"); time.sleep(4)
 for t in ["Ir", "Guardados", "Ajustes", "Cerca"] * 2:
     tocar(t, exacto=True, intentos=1); time.sleep(3)
-    if len(os.listdir(salida)) < 12:
+    if len(os.listdir(salida)) < 16:
         foto("6-" + t.lower())
 m["tras_pasear"] = memoria()
 
