@@ -3,6 +3,8 @@ name: Check
 on:
   push:
     branches: [main]
+    # Lo que revisa es la web y el servidor: un cambio solo de la app Android, de los modelos o de textos no lo necesita.
+    paths-ignore: ["app-android/**", "credentials/**", "docs/**", "**/*.md", "scripts/ml/**", "scripts/*.py", ".github/workflows/android.yml", ".github/workflows/medir.yml", ".github/workflows/modelo.yml", ".github/workflows/historial.yml", ".github/workflows/unir.yml", ".github/workflows/red.yml"]
   pull_request:
 
 jobs:

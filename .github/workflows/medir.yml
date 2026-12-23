@@ -1,0 +1,64 @@
+name: Medir consumo
+
+# A mano: compila dos versiones y las mide en el mismo emulador (arranque, memoria, procesador, red, cuadros y GPS).
+# Se compilan también para x86_64 solo aquí, para que el emulador las corra sin traducir. Resultado en la versión «capturas».
+on:
+  workflow_dispatch:
+    inputs:
+      antes: { description: "Versión de antes", default: "v0.2.76" }
+      despues: { description: "Versión de después", default: "main" }
+permissions: { contents: write }
+concurrency: { group: medir, cancel-in-progress: true }
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.antes }}", path: antes }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.despues }}", path: despues }
+      - uses: actions/checkout@v4
+        with: { path: guion }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: Compilar las dos
+        run: |
+          for v in antes despues; do
+            sed -i -E 's/abiFilters \+= listOf\([^)]*\)/abiFilters += listOf("x86_64")/' $v/app-android/app/build.gradle.kts
+            grep abiFilters $v/app-android/app/build.gradle.kts
+            (cd $v/app-android && gradle :app:assembleRelease --no-daemon -q)
+            cp $v/app-android/app/build/outputs/apk/release/app-release.apk $v.apk
+          done
+          ls -l *.apk
+      - name: Emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDK=$ANDROID_HOME; BIN=$SDK/cmdline-tools/latest/bin
+          yes | $BIN/sdkmanager --licenses >/dev/null || true
+          $BIN/sdkmanager --install "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" >/dev/null
+          echo no | $BIN/avdmanager create avd -n medir -k "system-images;android-34;google_apis;x86_64" -d pixel_6 --force
+          AVD=$(find ~ -maxdepth 6 -name medir.avd -type d | head -1)
+          echo "hw.ramSize=4096" >> $AVD/config.ini
+          nohup $SDK/emulator/emulator -avd medir -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 4 > emu.log 2>&1 &
+          $SDK/platform-tools/adb wait-for-device
+          timeout 600 bash -c "until [ \"\$($SDK/platform-tools/adb shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]; do sleep 3; done"
+          echo "$SDK/platform-tools" >> $GITHUB_PATH
+      - name: Medir
+        run: |
+          mkdir -p salida
+          python3 guion/scripts/medir.py antes.apk salida/antes || true
+          python3 guion/scripts/medir.py despues.apk salida/despues || true
+          cat salida/*/medidas.json
+      - name: Guardar
+        if: always()
+        run: |
+          cp emu.log salida/ 2>/dev/null || true
+          (cd salida && zip -q -r ../medidas.zip .)
+          cd guion
+          gh release view capturas >/dev/null 2>&1 || gh release create capturas --title "Capturas (datos)" --notes "Capturas y mediciones de la última compilación. No es una versión de la app." --latest=false --prerelease
+          gh release upload capturas ../medidas.zip --clobber
