@@ -59,10 +59,24 @@ jobs:
           echo "$SDK/platform-tools" >> $GITHUB_PATH
           [ $listo = si ] || { echo "El emulador no arrancó"; tail -40 salida/emu.log; exit 1; }
       - name: Medir
-        timeout-minutes: 25
+        timeout-minutes: 45
         run: |
-          [ ! -f antes.apk ] || python3 guion/scripts/medir.py antes.apk salida/antes || true
-          python3 guion/scripts/medir.py despues.apk salida/despues || true
+          export ANDROID_AVD_HOME=$HOME/avd
+          # El emulador a veces se cae a mitad de camino: se prende otra vez y se repite esa versión, una sola vez.
+          encender() {
+            timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1 && return
+            pkill -9 -f "avd medir" || true; sleep 3; rm -f $ANDROID_AVD_HOME/medir.avd/*.lock
+            nohup $ANDROID_HOME/emulator/emulator -avd medir -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -cores 4 >> salida/emu.log 2>&1 &
+            for i in $(seq 1 60); do timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1 && return; sleep 3; done
+          }
+          for v in antes despues; do
+            [ -f $v.apk ] || continue
+            for vuelta in 1 2; do
+              encender
+              python3 guion/scripts/medir.py $v.apk salida/$v || true
+              python3 -c "import json;assert json.load(open('salida/$v/medidas.json'))['cerca']['cpu_pct'] is not None" 2>/dev/null && break
+            done
+          done
           cat salida/*/medidas.json
       - name: Guardar
         if: always()
