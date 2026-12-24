@@ -96,7 +96,7 @@ def tramo(nombre, uid, segundos=SEG):
 def fotos():
     """La página y el mapa de noche, de día y en Nord (el tema se cambia en las preferencias de la app)."""
     prefs = f"/data/data/{PKG}/shared_prefs/rutas.xml"
-    for tema, corto in (("PURO", "noche"), ("CLARO", "dia"), ("NORD", "nord")):
+    for tema, corto in (("OSCURO_PURO", "noche"), ("CLARO", "dia"), ("NORD", "nord")):
         sh(f"am force-stop {PKG}"); time.sleep(1)
         sh(f"[ -f {prefs} ] || (mkdir -p /data/data/{PKG}/shared_prefs; echo '<map></map>' > {prefs})")
         sh(f"sed -i -e 's#<string name=\"modo_tema\">[^<]*</string>##' -e 's#<map */>#<map></map>#' -e 's#</map>#<string name=\"modo_tema\">{tema}</string></map>#' {prefs}; chown $(stat -c %u:%g /data/data/{PKG}) {prefs}; chmod 660 {prefs}")
