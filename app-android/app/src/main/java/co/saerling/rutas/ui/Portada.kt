@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -120,7 +119,8 @@ fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Mod
             val d = 230f * m.u * density; val y0 = m.yCifra.dp.toPx() + 20f * m.u * density - d
             // Paradas de una curva suave: no se le ve el borde.
             val sombra = Brush.verticalGradient(List(17) { i -> Sombra.copy(alpha = .24f * suave(0f, .8f, 1f - kotlin.math.abs(i - 8) / 8f)) }, y0, y0 + d * 2f)
-            onDrawBehind { drawRect(sombra, Offset(0f, y0), Size(size.width, d * 2f)) }
+            // A pantalla completa: con un rectángulo justo, algunos teléfonos pintan una raya en su borde.
+            onDrawBehind { drawRect(sombra) }
         })
         SignoVivo(m, avance, dato.llego)
         // Las letras suben una por una cuando la luz ya se ve.

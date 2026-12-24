@@ -31,8 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -228,9 +226,7 @@ fun MapaConPagina(
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (avance.value > 0f) 1f else ((ArranqueRevelado.valor - .55f) / .45f).coerceIn(0f, 1f) }.drawBehind {
                 val y = when (lista.firstVisibleItemIndex) { 0 -> (altoPortadaPx - lista.firstVisibleItemScrollOffset).toFloat(); 1 -> -lista.firstVisibleItemScrollOffset.toFloat(); else -> -size.height }
                 val d = DegradadoPagina.toPx()
-                if (y + d > 0f) drawRect(Brush.verticalGradient(listOf(fondo.copy(alpha = 0f), fondo), y, y + d), Offset(0f, y), Size(size.width, d))
-                val y1 = (y + d).coerceAtLeast(0f)
-                if (y1 < size.height) drawRect(fondo, Offset(0f, y1), Size(size.width, size.height - y1))
+                if (y + d <= 0f) drawRect(fondo) else if (y < size.height) drawRect(Brush.verticalGradient(listOf(fondo.copy(alpha = 0f), fondo), y, y + d))
             })
             Encaje(estado, altoPortadaPx, with(densidad) { PasaBorde.toPx() })
         }

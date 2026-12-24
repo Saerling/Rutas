@@ -55,6 +55,8 @@ class MainActivity : ComponentActivity() {
         MovimientoReducido.actualizar()
         @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
         val recompositor = window.decorView.createLifecycleAwareWindowRecomposer(MovimientoApp.escala, lifecycle)
+        // Sin el fundido del sistema: el primer cuadro de la app ya es igual, y al fundirse el signo parpadeaba.
+        if (android.os.Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { it.remove() }
         setContent(parent = recompositor) { App(almacen) { aplicarBarras(it) } }
         // El naranja de la pantalla de inicio ya no hace falta detrás: el fondo de la ventana es el del tema.
         window.decorView.postDelayed({ window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(co.saerling.rutas.ui.LectorColors.Bg.let { c -> Color.rgb((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()) })) }, 2_000)
