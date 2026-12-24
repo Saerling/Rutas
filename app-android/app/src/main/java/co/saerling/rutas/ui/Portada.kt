@@ -72,6 +72,10 @@ data class DatoPortada(val cifra: String, val frase: String, val llego: Boolean 
 object PortadaRutas {
     /** La luz llena la pantalla: la barra y los íconos de arriba van en blanco. */
     var sobreLuz by mutableStateOf(false)
+    /** Cerca es la pestaña elegida (mientras se va, su portada todavía se dibuja un instante). */
+    var enCerca by mutableStateOf(true)
+    /** Lo que flota y la hora van en blanco. */
+    val blanca get() = sobreLuz && enCerca
     /** Lo último que dijo, para «Ver animación». */
     var dato by mutableStateOf<DatoPortada?>(null)
     enum class Pedido { SUBIR, ALTERNAR }
@@ -102,12 +106,13 @@ private fun Modifier.centradoEn(y: Dp) = layout { m, c ->
 /**
  * La portada: la luz con grano, el signo al centro y un dato con su frase. [avance] (0 a 1) es cuánto ha subido la página:
  * el signo se encoge y sube, y el dato se va. Al abrir la app empieza igual que la pantalla de inicio del sistema (el
- * signo centrado sobre el naranja) y desde ahí se enciende: es la misma pieza, no una animación encima.
+ * signo centrado sobre el naranja) y desde ahí se enciende: es la misma pieza, no una animación encima. [abajo]: lo que
+ * ocupa el viaje en curso sobre la barra; el dato se acomoda por encima.
  */
 @Composable
-fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Modifier = Modifier) {
+fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Modifier = Modifier, abajo: Dp = 0.dp) {
     BoxWithConstraints(modifier.fillMaxSize().clearAndSetSemantics { }) {
-        val m = remember(maxWidth, maxHeight) { Medidas(maxWidth, maxHeight) }
+        val m = remember(maxWidth, maxHeight, abajo) { Medidas(maxWidth, maxHeight - abajo) }
         Luz(viva, { 1f - suave(.05f, .8f, ArranqueRevelado.valor) }, Modifier.fillMaxSize())
         SignoVivo(m, avance, dato.llego)
         // Las letras suben una por una cuando la luz ya se ve.
@@ -124,7 +129,8 @@ fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Mod
             drawRect(Brush.verticalGradient(0f to Sombra.copy(alpha = 0f), .38f to Sombra.copy(alpha = a), .72f to Sombra.copy(alpha = a), 1f to Sombra.copy(alpha = 0f), startY = y - d * .85f, endY = y + d * 1.15f), Offset(0f, y - d * .85f), Size(size.width, d * 2f))
         }) {
             Cifra(dato.cifra, (80f * m.u).dp, (m.ancho.value - 56f * m.u).dp, { entrada.value }, Modifier.centradoEn(m.yCifra.dp))
-            val tam = with(LocalDensity.current) { (19f * m.u).coerceAtLeast(16f).dp.toSp() }
+            // La frase crece con la letra grande del teléfono (hasta un 30 %); la cifra ya es enorme.
+            val tam = with(LocalDensity.current) { ((19f * m.u).coerceAtLeast(16f) * fontScale.coerceIn(1f, 1.3f)).dp.toSp() }
             AnimatedContent(
                 dato.frase, Modifier.centradoEn(m.yFrase.dp).graphicsLayer { alpha = suave(.35f, .75f, entrada.value) }, label = "frase",
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) using SizeTransform(clip = false) },
@@ -143,25 +149,27 @@ private fun SignoVivo(m: Medidas, avance: () -> Float, llego: Boolean) {
     val ojos = remember { Animatable(0f) }
     val golpe = remember { Animatable(0f) }
     val toques = PortadaRutas.toques
-    val inicial = remember { toques }
+    // El último toque atendido y si ya se contó esta llegada: que el bus se vaya no es motivo para despertar.
+    val atendido = remember { intArrayOf(toques) }
     LaunchedEffect(llego, toques) {
-        if (!llego && toques == inicial) return@LaunchedEffect
-        try {
-            if (Mov.reducido) { junto.snapTo(1f); ojos.snapTo(1f); delay(3000) }
-            else {
-                snapshotFlow { ArranqueRevelado.valor > .9f }.first { it }
-                coroutineScope {
-                    launch { golpe.animateTo(0f, spring(dampingRatio = .36f, stiffness = 320f), initialVelocity = 1f) }
-                    junto.animateTo(1f, spring(dampingRatio = .62f, stiffness = 190f, visibilityThreshold = .02f))
-                    ojos.animateTo(1f, spring(dampingRatio = .59f, stiffness = 260f, visibilityThreshold = .02f))
-                    delay(900)
-                    ojos.animateTo(0f, tween(85)); ojos.animateTo(1f, tween(85))
-                    delay(1400)
-                }
-                ojos.animateTo(0f, tween(110))
-                junto.animateTo(0f, spring(dampingRatio = .62f, stiffness = 190f, visibilityThreshold = .002f))
-            }
-        } finally { if (Mov.reducido) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { junto.snapTo(0f); ojos.snapTo(0f) } }
+        if (!llego && toques == atendido[0]) {
+            // Lo que lo tenía despierto se canceló: vuelve a sus líneas.
+            if (junto.value != 0f || ojos.value != 0f) { golpe.snapTo(0f); ojos.animateTo(0f, tween(110)); junto.animateTo(0f, tween(260)) }
+            return@LaunchedEffect
+        }
+        atendido[0] = toques
+        if (Mov.reducido) { junto.snapTo(1f); ojos.snapTo(1f); delay(3000); junto.snapTo(0f); ojos.snapTo(0f); return@LaunchedEffect }
+        snapshotFlow { ArranqueRevelado.valor > .9f }.first { it }
+        coroutineScope {
+            launch { golpe.animateTo(0f, spring(dampingRatio = .36f, stiffness = 320f), initialVelocity = 1f) }
+            junto.animateTo(1f, spring(dampingRatio = .62f, stiffness = 190f, visibilityThreshold = .02f))
+            ojos.animateTo(1f, spring(dampingRatio = .59f, stiffness = 260f, visibilityThreshold = .02f))
+            delay(900)
+            ojos.animateTo(0f, tween(85)); ojos.animateTo(1f, tween(85))
+            delay(1400)
+        }
+        ojos.animateTo(0f, tween(110))
+        junto.animateTo(0f, spring(dampingRatio = .62f, stiffness = 190f, visibilityThreshold = .002f))
     }
     val camino = remember { Path() }
     Canvas(Modifier.fillMaxSize()) {
@@ -212,8 +220,8 @@ private fun Cifra(texto: String, tam: Dp, anchoMax: Dp, t: () -> Float, modifier
  * el signo (se despierta), el dato (abre su paradero) y la flecha para bajar a la pantalla de siempre.
  */
 @Composable
-fun ToquesPortada(dato: DatoPortada, ancho: Dp, altoPantalla: Dp, alto: Dp, avance: () -> Float, bajar: () -> Unit, sobreBarra: Dp) {
-    val m = remember(ancho, altoPantalla) { Medidas(ancho, altoPantalla) }
+fun ToquesPortada(dato: DatoPortada, ancho: Dp, altoPantalla: Dp, alto: Dp, avance: () -> Float, bajar: () -> Unit, sobreBarra: Dp, abajo: Dp) {
+    val m = remember(ancho, altoPantalla, abajo) { Medidas(ancho, altoPantalla - abajo) }
     Box(Modifier.width(ancho).height(alto)) {
         val lado = (m.radio * 2f).dp
         Box(Modifier.offset((ancho - lado) / 2, m.ySigno.dp - lado / 2).size(lado).pointerInput(Unit) { detectTapGestures { Tacto.tic(); PortadaRutas.toques++ } })
@@ -224,7 +232,8 @@ fun ToquesPortada(dato: DatoPortada, ancho: Dp, altoPantalla: Dp, alto: Dp, avan
                 .semantics(mergeDescendants = true) { contentDescription = "${dato.cifra}, ${dato.frase}"; heading(); if (dato.alTocar != null) role = Role.Button }
                 .then(if (dato.alTocar != null) Modifier.pressable { Tacto.tic(); dato.alTocar.invoke() } else Modifier),
         )
-        Box(
+        // Con la pantalla acostada y un viaje en curso la flecha no cabe bajo la frase: queda deslizar.
+        if ((alto - sobreBarra).value - 48f >= m.yFrase + 16f * m.u) Box(
             Modifier.align(Alignment.BottomCenter).offset(y = -sobreBarra).size(56.dp, 48.dp).graphicsLayer { alpha = (1f - avance() * 8f).coerceIn(0f, 1f) * suave(.7f, 1f, ArranqueRevelado.valor) }
                 .semantics { contentDescription = "Bajar a la página"; role = Role.Button }.pressable { Tacto.tic(); bajar() },
             Alignment.Center,

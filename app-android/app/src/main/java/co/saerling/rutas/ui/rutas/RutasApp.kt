@@ -94,7 +94,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
     val abierta = pila.isNotEmpty()
     // Con una página encima (salvo IrA, que no dibuja nada) el mapa y el fondo vivo quedan tapados: se pausan.
     val tapado = pila.lastOrNull().let { it != null && it != Capa.IrA }
-    SideEffect { TapaMapa.activa = tapado }
+    SideEffect { TapaMapa.activa = tapado; PortadaRutas.enCerca = pestana == Pestana.Cerca }
     val retroceso = remember { Animatable(0f) }
     LaunchedEffect(abierta) {
         if (abierta) retroceso.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 150f, visibilityThreshold = 0.001f))

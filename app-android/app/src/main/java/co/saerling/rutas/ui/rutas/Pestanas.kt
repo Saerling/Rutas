@@ -158,6 +158,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     var feedParaderos by remember { mutableStateOf<Feed?>(null) }
     // Una sola consulta liviana trae las llegadas de los cinco paraderos más cercanos y las de tus guardados.
     var llegadas by remember { mutableStateOf<Map<String, List<Arrival>>>(emptyMap()) }
+    var fallaLlegadas by remember { mutableStateOf(false) }
     val pedidos = cerca.orEmpty().take(5).map { it.id }
     val idsGuardados = Guardados.paraderos.map { it.id }
     LaunchedEffect(cerca == null) { if (cerca == null) salidas = null }
@@ -170,7 +171,8 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
         if (lista == null && Ubicacion.permiso) delay(4_000)
         while (true) {
             esperarSinTapa()
-            runCatching { ids.chunked(20).map { Api.llegadas(it) } }.onFailure { if (it is CancellationException) throw it }.onSuccess { r ->
+            runCatching { ids.chunked(20).map { Api.llegadas(it) } }.onFailure { if (it is CancellationException) throw it; fallaLlegadas = true }.onSuccess { r ->
+                fallaLlegadas = false
                 feedParaderos = r.first().feed
                 // Un paradero que ya no existe no viene en la respuesta: queda sin buses, no «cargando».
                 val porId = ids.associateWith { emptyList<Arrival>() } + r.flatMap { it.stops }.associate { it.id to it.arrivals }
@@ -203,9 +205,10 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
             base == null && !Ubicacion.permiso -> DatoPortada(saludo, "activa tu ubicación y te digo qué bus te llega") { pedir.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
             base == null && gpsApagado -> DatoPortada(saludo, "tu ubicación está apagada")
             base == null && yo != null -> DatoPortada(saludo, "estás fuera de Bogotá")
-            error && cerca == null -> DatoPortada("Sin conexión", "toca para volver a intentar") { intento++ }
+            error && cerca == null -> DatoPortada(saludo, "no pudimos cargar los paraderos, toca para reintentar") { intento++ }
             cerca?.isEmpty() == true -> DatoPortada(saludo, "no hay paraderos cerca de aquí")
-            sal != null && sal.isEmpty() -> DatoPortada("Sin buses", if (feedSalidas?.viejo == true) "los últimos datos ya vencieron" else "en la próxima hora cerca de ti")
+            sal != null && sal.isEmpty() -> DatoPortada("Sin buses", if (feedSalidas?.viejo == true) "los últimos datos ya vencieron" else if (zona != null) "en la próxima hora en esta zona" else "en la próxima hora cerca de ti")
+            sal == null && fallaLlegadas -> DatoPortada(saludo, "no pudimos ver los buses, seguimos intentando")
             else -> DatoPortada(saludo, "buscando tu próximo bus")
         },
         acciones = { if (!estadoPagina.mapaGrande) Esfera(Icons.Rounded.Layers, "Capas del mapa", { Tacto.tic(); estadoPagina.verMapa() }, sobreLuz = PortadaRutas.sobreLuz) else Spacer(Modifier.size(48.dp)) },
@@ -369,7 +372,8 @@ private fun datoPortada(proximo: Pair<Stop, Arrival>?, feed: Feed?, otraZona: Bo
     val vivo = feed?.enVivo == true && a.basis != "scheduled"
     val aclara = if (vivo) "" else if (feed?.viejo == true) ", último dato de hace ${feed.minutos} min" else ", según horario"
     val abre = { abrir(Capa.Paradero(s.id)) }
-    if (min <= 0) return DatoPortada("Ya llegó", "$codigo, ${s.name}$aclara", llego = vivo, alTocar = abre)
+    // «Ya llegó» solo si lo dice el bus en vivo; por horario, apenas «ya llega».
+    if (min <= 0) return DatoPortada(if (vivo) "Ya llegó" else "Ya llega", "$codigo, ${s.name}$aclara", llego = vivo, alTocar = abre)
     val hacia = a.name.takeIf { it.isNotBlank() }?.let { "hacia $it" } ?: "en ${s.name}"
     return DatoPortada("$min min", (if (otraZona) "$codigo $hacia, en la zona que miras" else "tu $codigo $hacia") + aclara, alTocar = abre)
 }

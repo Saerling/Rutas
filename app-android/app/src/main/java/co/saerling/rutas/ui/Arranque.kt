@@ -22,7 +22,7 @@ import kotlinx.coroutines.delay
  * animación», la misma portada va encima ([tapa]) y se retira para dejar ver lo que hay.
  */
 @Composable
-fun ArranqueOverlay(tapa: Boolean, alTerminar: () -> Unit) {
+fun ArranqueOverlay(tapa: Boolean, repetida: Boolean, alTerminar: () -> Unit) {
     val fuera = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         val modo = if (MovimientoReducido.activo) AnimArranque.NINGUNA else Aspecto.arranque
@@ -37,7 +37,8 @@ fun ArranqueOverlay(tapa: Boolean, alTerminar: () -> Unit) {
         }
         ArranqueRevelado.valor = 1f
         if (tapa && modo != AnimArranque.NINGUNA) {
-            if (modo == AnimArranque.LUZ) delay(if (PortadaRutas.dato != null) 700 else 120)
+            // Con un atajo ibas a otra cosa: se quita apenas se enciende. Si la pediste para verla, se queda un momento.
+            if (modo == AnimArranque.LUZ) delay(if (repetida) 700 else 40)
             fuera.animateTo(1f, tween(if (modo == AnimArranque.LUZ) 320 else 160, easing = EnfasisEasing))
         }
         alTerminar()
@@ -45,7 +46,7 @@ fun ArranqueOverlay(tapa: Boolean, alTerminar: () -> Unit) {
     if (tapa) Box(
         Modifier.fillMaxSize().graphicsLayer { val f = fuera.value; alpha = 1f - f; scaleX = 1f + .06f * f; scaleY = 1f + .06f * f }
             .pointerInput(Unit) { detectTapGestures { } }, // mientras dura, nada de toques a la app de debajo
-    ) { Portada(PortadaRutas.dato ?: DatoPortada("", ""), { 0f }, viva = true) }
+    ) { Portada(PortadaRutas.dato?.takeIf { repetida } ?: DatoPortada("", ""), { 0f }, viva = true) }
 }
 
 /** Cuánto se ha encendido la portada (0 = la pantalla de inicio del sistema, 1 = encendida). */

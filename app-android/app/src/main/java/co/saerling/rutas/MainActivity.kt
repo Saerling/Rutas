@@ -110,14 +110,14 @@ fun App(almacen: Almacen, alCambiarTema: (Boolean) -> Unit) {
     var tapa by remember { mutableStateOf(co.saerling.rutas.ui.rutas.Atajo.pedido != null) }
     remember { if (arranque && !MovimientoReducido.activo && Aspecto.arranque != AnimArranque.NINGUNA) ArranqueRevelado.valor = 0f; if (arranque) PortadaRutas.sobreLuz = !tapa; Unit }
     val vez = remember { ArranqueRevelado.repetir }
-    LaunchedEffect(ArranqueRevelado.repetir) { if (ArranqueRevelado.repetir > vez) { ArranqueRevelado.valor = 0f; tapa = true; arranque = true } }
+    LaunchedEffect(ArranqueRevelado.repetir) { if (ArranqueRevelado.repetir > vez && !MovimientoReducido.activo && Aspecto.arranque != AnimArranque.NINGUNA) { ArranqueRevelado.valor = 0f; tapa = true; arranque = true } }
     val sistemaOscuro = isSystemInDarkTheme()
     val oscuro = when (almacen.modoTema) { ModoTema.SISTEMA -> sistemaOscuro; ModoTema.CLARO -> false; else -> true }
     val nord = almacen.modoTema == ModoTema.NORD
     val puro = almacen.modoTema != ModoTema.OSCURO && !nord
     SideEffect { TemaActual.oscuro = oscuro; TemaActual.puro = puro; TemaActual.nord = nord }
     // Sobre la luz de la portada, la hora y la batería van en blanco aunque el tema sea claro.
-    val barrasClaras = oscuro || PortadaRutas.sobreLuz || (arranque && tapa)
+    val barrasClaras = oscuro || PortadaRutas.blanca || (arranque && tapa)
     LaunchedEffect(barrasClaras) { alCambiarTema(barrasClaras) }
     LectorTheme(acento = colorDePaleta(almacen.paleta, oscuro), oscuro = oscuro, puro = puro, nord = nord) {
         @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -136,7 +136,7 @@ fun App(almacen: Almacen, alCambiarTema: (Boolean) -> Unit) {
                     }
                 }) { RutasApp(almacen) }
                 co.saerling.rutas.ui.mochy.sheet.PopupSheetBackdrop()
-                if (arranque) key(ArranqueRevelado.repetir) { ArranqueOverlay(tapa) { arranque = false; tapa = false } }
+                if (arranque) key(ArranqueRevelado.repetir) { ArranqueOverlay(tapa, repetida = ArranqueRevelado.repetir > vez) { arranque = false; tapa = false } }
                 DialogoActualizacion()
             }
         }

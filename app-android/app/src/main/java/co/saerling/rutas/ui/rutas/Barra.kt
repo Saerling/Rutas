@@ -61,7 +61,7 @@ private fun FondoBarra(luz: State<Float>) {
 
 /** 1 = la barra va sobre la luz de la portada (tinta blanca); 0 = sobre la página. */
 @Composable
-fun luzDeBarra(): State<Float> = animateFloatAsState(if (PortadaRutas.sobreLuz) 1f else 0f, tween(if (Mov.reducido) 0 else 300), label = "luz")
+fun luzDeBarra(): State<Float> = animateFloatAsState(if (PortadaRutas.blanca) 1f else 0f, tween(if (Mov.reducido) 0 else 180), label = "luz")
 
 /** Cuánto más ancha es la pestaña elegida (lleva su palabra) que las demás (solo ícono). */
 private const val ANCHO_ELEGIDA = 2.1f

@@ -217,12 +217,12 @@ fun MapaConPagina(
             /** La luz llena la pantalla: la barra y los íconos del sistema van en blanco. */
             val sobreLuz by remember(avance) { derivedStateOf { avance.value < .86f } }
             val fijarLuz = sobreLuz && !grande && !TapaMapa.activa
-            SideEffect { PortadaRutas.sobreLuz = fijarLuz; PortadaRutas.dato = portada }
+            SideEffect { PortadaRutas.sobreLuz = fijarLuz; PortadaRutas.dato = portada.copy(alTocar = null) }
             DisposableEffect(Unit) { onDispose { PortadaRutas.sobreLuz = false } }
             val viva by remember(avance) { derivedStateOf { avance.value < .6f && !TapaMapa.activa } }
             // Con la página ya encima de toda la pantalla, la portada no se dibuja.
             val cubierta = remember(lista, densidad) { derivedStateOf { lista.firstVisibleItemIndex > 1 || (lista.firstVisibleItemIndex == 1 && lista.firstVisibleItemScrollOffset > with(densidad) { DegradadoPagina.toPx() }) } }
-            Portada(portada, { avance.value }, viva && !grande, Modifier.graphicsLayer { alpha = if (cubierta.value) 0f else 1f })
+            Portada(portada, { avance.value }, viva && !grande, Modifier.graphicsLayer { alpha = if (cubierta.value) 0f else 1f }, abajo = SobreBarraFlota.alto)
             val fondo = LectorColors.Bg
             // Mientras se enciende no asoma nada: el primer cuadro es igual a la pantalla de inicio del sistema.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (avance.value > 0f) 1f else ((ArranqueRevelado.valor - .55f) / .45f).coerceIn(0f, 1f) }.drawBehind {
@@ -242,7 +242,7 @@ fun MapaConPagina(
                 if (portada != null) item("portada") {
                     val abajo = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     ToquesPortada(portada, with(densidad) { anchoPx.toDp() }, with(densidad) { altoPx.toDp() }, with(densidad) { altoPortadaPx.toDp() }, { avance.value },
-                        { alcance.launch { lista.irAPagina(altoPortadaPx, with(densidad) { PasaBorde.toPx() }) } }, sobreBarra = margenAbajo + BordeFlotante + 4.dp + abajo - AsomaPagina)
+                        { alcance.launch { lista.irAPagina(altoPortadaPx, with(densidad) { PasaBorde.toPx() }) } }, sobreBarra = margenAbajo + BordeFlotante + 4.dp + abajo - AsomaPagina, abajo = SobreBarraFlota.alto)
                 }
                 item("arriba") {
                     Column {
@@ -253,6 +253,8 @@ fun MapaConPagina(
                 cabecera()
                 item(HUECO_MAPA) { Spacer(Modifier.fillMaxWidth().height(AltoTarjetaMapa)) }
                 contenido()
+                // En pantallas muy altas (tableta) y con poco que mostrar, la página igual alcanza a tapar la portada.
+                if (portada != null) item("relleno") { Spacer(Modifier.height((with(densidad) { altoPx.toDp() } - 900.dp).coerceAtLeast(0.dp))) }
             }
         }
 
@@ -272,7 +274,7 @@ fun MapaConPagina(
                 val w = if (chico.value) anchoPx - margenPx * 2 else anchoPx; val h = if (chico.value) tarjetaPx else altoPx
                 val p = medible.measure(Constraints.fixed(w, h))
                 layout(c.maxWidth, c.maxHeight) { p.place((c.maxWidth - w) / 2, (c.maxHeight - h) / 2) }
-            }) { if (creado) CompositionLocalProvider(LocalEntornoMapa provides entorno) { mapa(pedido) } else Box(Modifier.background(LectorColors.CardHigh)) }
+            }) { if (creado || grande) CompositionLocalProvider(LocalEntornoMapa provides entorno) { mapa(pedido) } else Box(Modifier.fillMaxSize().background(LectorColors.CardHigh)) }
             if (!grande) {
                 // La tarjeta entera es un botón; deslizar sobre ella mueve la página, no el mapa.
                 Box(
@@ -347,7 +349,8 @@ private fun Encaje(lista: LazyListState, altoPortada: Int, pasa: Float) {
             if (mueve) return@collect
             try {
                 val i = lista.firstVisibleItemIndex; val o = lista.firstVisibleItemScrollOffset
-                if (i == 0) {
+                if (i == 0 && !lista.canScrollForward) enPortada = false
+                else if (i == 0) {
                     val aPortada = if (enPortada) o < altoPortada * .15f else o < altoPortada * .85f
                     enPortada = aPortada
                     if (aPortada) { if (o > 0) { if (Mov.reducido) lista.scrollToItem(0) else lista.animateScrollToItem(0) } }
@@ -366,6 +369,6 @@ private fun Encaje(lista: LazyListState, altoPortada: Int, pasa: Float) {
     LaunchedEffect(pedido) {
         if (pedido == null) return@LaunchedEffect
         val enPortada = lista.firstVisibleItemIndex == 0 && lista.firstVisibleItemScrollOffset < altoPortada / 2
-        try { if (pedido == PortadaRutas.Pedido.ALTERNAR && enPortada) lista.irAPagina(altoPortada, pasa) else lista.irAPortada() } finally { PortadaRutas.pedido = null }
+        try { if (pedido == PortadaRutas.Pedido.ALTERNAR && enPortada) lista.irAPagina(altoPortada, pasa) else lista.irAPortada() } finally { if (PortadaRutas.pedido == pedido) PortadaRutas.pedido = null }
     }
 }
