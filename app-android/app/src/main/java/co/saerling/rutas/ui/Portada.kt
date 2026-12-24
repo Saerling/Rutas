@@ -37,7 +37,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
@@ -114,7 +117,12 @@ fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Mod
             if (entrada.value < 9f) { entrada.animateTo(2f, tween(2000, easing = LinearEasing)); entrada.snapTo(9f) }
         }
         val sube = Modifier.graphicsLayer { val h = avance().coerceIn(0f, 1f); alpha = 1f - suave(.05f, .5f, h); translationY = -h * 40.dp.toPx() }
-        Box(sube.fillMaxSize()) {
+        // Una sombra del rojo oscuro de la luz detrás del dato y su frase: el blanco se lee aunque pase una mancha clara.
+        Box(sube.fillMaxSize().drawBehind {
+            val y = m.yCifra.dp.toPx(); val d = 150f * m.u * density
+            val a = .24f * suave(.4f, 1f, ArranqueRevelado.valor)
+            drawRect(Brush.verticalGradient(0f to Sombra.copy(alpha = 0f), .38f to Sombra.copy(alpha = a), .72f to Sombra.copy(alpha = a), 1f to Sombra.copy(alpha = 0f), startY = y - d * .85f, endY = y + d * 1.15f), Offset(0f, y - d * .85f), Size(size.width, d * 2f))
+        }) {
             Cifra(dato.cifra, (80f * m.u).dp, (m.ancho.value - 56f * m.u).dp, { entrada.value }, Modifier.centradoEn(m.yCifra.dp))
             val tam = with(LocalDensity.current) { (19f * m.u).coerceAtLeast(16f).dp.toSp() }
             AnimatedContent(
@@ -163,6 +171,8 @@ private fun SignoVivo(m: Medidas, avance: () -> Float, llego: Boolean) {
         signo(Offset(size.width / 2f, mezcla(size.height / 2f, yFin, v)), r, junto = junto.value, ojos = ojos.value, aplasta = golpe.value, camino = camino)
     }
 }
+
+private val Sombra = Color(0xFF3B0705)
 
 /** El radio del signo en la pantalla de inicio del sistema (design/iconos.py, ic_apertura). */
 private val RadioApertura = 75.dp

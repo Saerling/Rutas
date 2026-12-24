@@ -224,7 +224,8 @@ fun MapaConPagina(
             val cubierta = remember(lista, densidad) { derivedStateOf { lista.firstVisibleItemIndex > 1 || (lista.firstVisibleItemIndex == 1 && lista.firstVisibleItemScrollOffset > with(densidad) { DegradadoPagina.toPx() }) } }
             Portada(portada, { avance.value }, viva && !grande, Modifier.graphicsLayer { alpha = if (cubierta.value) 0f else 1f })
             val fondo = LectorColors.Bg
-            Box(Modifier.fillMaxSize().drawBehind {
+            // Mientras se enciende no asoma nada: el primer cuadro es igual a la pantalla de inicio del sistema.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (avance.value > 0f) 1f else ((ArranqueRevelado.valor - .55f) / .45f).coerceIn(0f, 1f) }.drawBehind {
                 val y = when (lista.firstVisibleItemIndex) { 0 -> (altoPortadaPx - lista.firstVisibleItemScrollOffset).toFloat(); 1 -> -lista.firstVisibleItemScrollOffset.toFloat(); else -> -size.height }
                 val d = DegradadoPagina.toPx()
                 if (y + d > 0f) drawRect(Brush.verticalGradient(listOf(fondo.copy(alpha = 0f), fondo), y, y + d), Offset(0f, y), Size(size.width, d))
