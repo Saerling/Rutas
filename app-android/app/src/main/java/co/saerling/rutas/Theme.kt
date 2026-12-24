@@ -220,9 +220,9 @@ fun LectorTheme(
 ) {
     val base = if (nord) EsquemaNord else if (!oscuro) EsquemaClaro else if (puro) EsquemaPuro else EsquemaOscuro
     // El acento elegido (por defecto el gris claro monocromo de Mochy) sustituye al primario; el resto no cambia.
-    // De día la luz es naranja: el acento se aclara hasta que un ícono de ese color se vea encima.
-    val dia = co.saerling.rutas.ui.TemaActual.dia && !nord
-    val esquema = remember(base, acento, dia) { val a = if (dia) aclarar(acento, .5f) else acento; base.copy(primary = a, onPrimary = textoSobre(a)) }
+    // De día la luz es naranja y en Nord es un gris medio: el acento se aclara hasta que un ícono de ese color se vea encima.
+    val minimo = if (nord) .4f else if (co.saerling.rutas.ui.TemaActual.dia) .5f else if (!puro) .28f else 0f
+    val esquema = remember(base, acento, minimo) { val a = aclarar(acento, minimo); base.copy(primary = a, onPrimary = textoSobre(a)) }
     androidx.compose.runtime.CompositionLocalProvider(LocalAcento provides acento) {
         MaterialTheme(
             colorScheme = esquema,

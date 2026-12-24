@@ -55,7 +55,8 @@ fun BibliotecaFxPantalla(items: List<FxItem>, onBack: () -> Unit, modifier: Modi
                 Text("${Fx.count(items.map { it.id })} de ${items.size} activas", style = MaterialTheme.typography.labelMedium, color = co.saerling.rutas.ui.LectorColors.Muted)
             }
         }
-        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Buscar (p. ej. desenfoque, números, lápiz)") }, singleLine = true, shape = CircleShape)
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Buscar (p. ej. desenfoque, números, lápiz)") }, singleLine = true, shape = CircleShape,
+            colors = with(co.saerling.rutas.ui.LectorColors) { OutlinedTextFieldDefaults.colors(focusedTextColor = Text, unfocusedTextColor = Text, cursorColor = Text, focusedPlaceholderColor = Pista, unfocusedPlaceholderColor = Pista, focusedContainerColor = Card, unfocusedContainerColor = Card, focusedBorderColor = Muted, unfocusedBorderColor = PistaMedidor) })
         Text("Casi todas las de Rutas vienen encendidas; apágalas o prende otras a tu gusto. Toca un componente para verlo funcionando con las piezas de la app; el interruptor lo aplica en la app al momento.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = co.saerling.rutas.ui.LectorColors.Muted)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp)) {
             OrigenesFx.forEach { origen ->

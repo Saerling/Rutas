@@ -455,7 +455,7 @@ private fun GrupoSalidas(titulo: String, color: Color, lista: List<Pair<Stop, Ar
     var todas by remember { mutableStateOf(false) }
     Tarjeta(Modifier.padding(horizontal = Margen).padding(bottom = 10.dp), radio = 20.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(SuaveShape(5.dp)).background(color))
+            Box(Modifier.size(10.dp).clip(SuaveShape(5.dp)).background(LectorColors.linea(color)))
             Spacer(Modifier.width(8.dp))
             Text(titulo, style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, modifier = Modifier.weight(1f))
             Text("${lista.size} ruta${if (lista.size > 1) "s" else ""}", style = LectorType.Label, color = LectorColors.Muted)
@@ -524,7 +524,7 @@ private fun ResumenVias(t: TraficoZona?, novedades: Int, incidentes: List<Incide
         }
         incidentes.take(2).forEach { i ->
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(SuaveShape(4.dp)).background(colorIncidente(i.kind, i.magnitude)))
+                Box(Modifier.size(8.dp).clip(SuaveShape(4.dp)).background(letraIncidente(i.kind, i.magnitude)))
                 Spacer(Modifier.width(8.dp))
                 Text(textoIncidente(i), style = LectorType.Label, color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
@@ -899,7 +899,7 @@ fun minutosDesdeAhora(iso: String): Long = runCatching { java.time.Duration.betw
 @Composable
 private fun SeccionColor(texto: String, color: Color) {
     Row(Modifier.padding(horizontal = Margen).padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(SuaveShape(4.dp)).background(color))
+        Box(Modifier.size(8.dp).clip(SuaveShape(4.dp)).background(LectorColors.linea(color)))
         Spacer(Modifier.width(8.dp))
         Text(texto.uppercase(), style = LectorType.Label.copy(letterSpacing = 1.1.sp, fontWeight = FontWeight.SemiBold), color = LectorColors.Muted)
     }

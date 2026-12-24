@@ -56,6 +56,8 @@ object LectorColors {
     val GlassBorderBrush: Brush get() = Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x12FFFFFF)))
     val Text: Color get() = c(0xFFFFFFFF, 0xFFFBF6F0, 0xFFECEFF4)
     val Muted: Color get() = c(0xE0FFFFFF, 0xADFBF6F0, 0xD6ECEFF4)
+    /** Lo que se camina, en el mapa: macizo (el mapa no admite transparencia) y más suave que las rutas. */
+    val APieEnMapa: Color get() = c(0xFFC2A99E, 0xFF9A948E, 0xFF9AA6BA)
     /** Texto de pista dentro de un campo vacío. */
     val Pista: Color get() = c(0xD1FFFFFF, 0x9EFBF6F0, 0xCCECEFF4)
     /** El durazno de la luz para letra: se lee en pequeño sobre las tres. */
@@ -73,7 +75,7 @@ object LectorColors {
     /** Pista de los medidores (lo que falta). */
     val PistaMedidor: Color get() = c(0x38FFFFFF, 0x2EFFFFFF, 0x33FFFFFF)
     /** Botones redondos y píldoras. */
-    val PillFill: Color get() = c(0x1FFFFFFF, 0x1AFAFAFA, 0x1FFFFFFF)
+    val PillFill: Color get() = c(0x17FFFFFF, 0x1AFAFAFA, 0x17FFFFFF)
     /** Línea divisoria fina. */
     val Linea: Color get() = c(0x24FFFFFF, 0x1AFFFFFF, 0x1FFFFFFF)
     /** Velo para resaltar una fila al pulsar. */

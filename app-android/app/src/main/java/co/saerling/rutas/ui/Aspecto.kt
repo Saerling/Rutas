@@ -85,7 +85,8 @@ fun DrawScope.dibujarAurora(modo: FondoApp, t: Float, oscuro: Boolean, acento: C
         FondoApp.COLOR -> listOf(acento, Color(0xFFFF7A45), Color(0xFF3D7BFF))
         else -> listOf(base, base, base)
     }
-    val fuerza = when (modo) { FondoApp.COLOR -> if (oscuro) 0.30f else 0.22f; else -> if (oscuro) 0.09f else 0.06f }
+    // Va encima de la luz: más fuerte dejaría la letra por debajo de 4,5 de contraste.
+    val fuerza = when (modo) { FondoApp.COLOR -> if (oscuro) 0.12f else 0.22f; else -> if (oscuro) 0.04f else 0.06f }
     val w = size.width; val h = size.height
     val a = (t * 2f * Math.PI).toFloat()
     val centros = listOf(

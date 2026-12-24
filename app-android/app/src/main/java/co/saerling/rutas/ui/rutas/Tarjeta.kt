@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -178,7 +179,8 @@ private fun Esperando() {
 /** La tarjeta dibujada: degradado del acento, chip y el número cuando se conoce. */
 @Composable
 private fun DibujoTarjeta(modifier: Modifier, numero: String?) {
-    val acento = co.saerling.rutas.LocalAcento.current
+    // Con un acento claro se oscurece un poco: las letras de la tarjeta van en blanco.
+    val acento = co.saerling.rutas.LocalAcento.current.let { if (it.luminance() > .35f) androidx.compose.ui.graphics.lerp(it, Color.Black, .45f) else it }
     Box(modifier.clip(SuaveShape(20.dp)).background(Brush.linearGradient(listOf(acento, acento.copy(alpha = 0.55f), Color(0xFF1B1D22)))).padding(14.dp)) {
         Box(Modifier.size(30.dp, 22.dp).clip(SuaveShape(5.dp)).background(Color(0xFFE8C77A)))
         Text("TuLlave", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.align(Alignment.TopEnd))

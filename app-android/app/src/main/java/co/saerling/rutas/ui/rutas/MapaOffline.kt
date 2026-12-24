@@ -13,7 +13,7 @@ import org.maplibre.android.offline.OfflineRegionError
 import org.maplibre.android.offline.OfflineRegionStatus
 import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 
-/** Descarga los mapas claro y oscuro de Bogotá (zoom 10–16) para verlos sin datos. MapLibre los usa solo cuando no hay red. */
+/** Descarga el mapa de Bogotá (zoom 10–16) para verlo sin datos. MapLibre lo usa solo cuando no hay red. */
 object MapaOffline {
     sealed interface Estado {
         data object Nada : Estado
@@ -32,8 +32,14 @@ object MapaOffline {
         if (ModoPrueba.activo) return
         gestor(c).listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
             override fun onList(regiones: Array<OfflineRegion>?) {
-                val nuestras = regiones.orEmpty().filter { String(it.metadata).startsWith(NOMBRE) }
+                val todas = regiones.orEmpty().filter { String(it.metadata).startsWith(NOMBRE) }
+                // El mapa claro ya no se usa (el oscuro se tiñe según el tema): si está el oscuro, se libera su espacio.
+                val (claras, nuestras) = todas.partition { String(it.metadata) == "$NOMBRE:${EstilosMapa.CLARO}" }
                 if (nuestras.isEmpty()) { estado = Estado.Nada; return }
+                claras.forEach { r ->
+                    r.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                    r.delete(object : OfflineRegion.OfflineRegionDeleteCallback { override fun onDelete() = Unit; override fun onError(error: String) = Unit })
+                }
                 var total = 0L; var completas = 0
                 val progreso = mutableMapOf<String, Int>()
                 nuestras.forEach { r ->
@@ -73,7 +79,7 @@ object MapaOffline {
         gestor(c).setOfflineMapboxTileCountLimit(20_000)
         val progreso = mutableMapOf<String, Int>()
         val densidad = c.resources.displayMetrics.density
-        val estilos = listOf(EstilosMapa.CLARO, EstilosMapa.OSCURO)
+        val estilos = listOf(EstilosMapa.OSCURO)
         for (url in estilos) {
             val def = OfflineTilePyramidRegionDefinition(url, BOGOTA, 10.0, 16.0, densidad)
             val clave = "$NOMBRE:$url"

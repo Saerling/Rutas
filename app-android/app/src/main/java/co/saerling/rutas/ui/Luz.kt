@@ -196,7 +196,7 @@ class EstadoLuz {
             marco.set(0f, 0f, size.width, size.height)
             pincel.alpha = (255 * fuerza).toInt()
             c.nativeCanvas.drawBitmap(imagenes[turno], null, marco, pincel)
-            if (fuerza > .5f) c.nativeCanvas.drawRect(marco, Grano)
+            Grano.alpha = pincel.alpha; c.nativeCanvas.drawRect(marco, Grano)
         }
         if (velo > 0f) drawRect(VeloLuz.copy(alpha = velo * fuerza))
     }

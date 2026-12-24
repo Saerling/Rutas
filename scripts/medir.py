@@ -171,7 +171,7 @@ prefs = f"/data/data/{PKG}/shared_prefs/rutas.xml"
 for tema, corto in (("CLARO", "dia"), ("NORD", "nord")):
     sh(f"am force-stop {PKG}"); time.sleep(1)
     sh(f"[ -f {prefs} ] || (mkdir -p /data/data/{PKG}/shared_prefs; echo '<map></map>' > {prefs})")
-    sh(f"sed -i -e '/modo_tema/d' -e 's#<map */>#<map></map>#' -e 's#</map>#<string name=\"modo_tema\">{tema}</string></map>#' {prefs}; chown $(stat -c %u:%g /data/data/{PKG}) {prefs}; chmod 660 {prefs}")
+    sh(f"sed -i -e 's#<string name=\"modo_tema\">[^<]*</string>##' -e 's#<map */>#<map></map>#' -e 's#</map>#<string name=\"modo_tema\">{tema}</string></map>#' {prefs}; chown $(stat -c %u:%g /data/data/{PKG}) {prefs}; chmod 660 {prefs}")
     sh(f"am start -n {PKG}/.MainActivity"); time.sleep(14)
     tocar("Bajar a la página", intentos=2); time.sleep(6); foto(f"9-{corto}-cerca")
     if tocar("Ver en el mapa", intentos=1):

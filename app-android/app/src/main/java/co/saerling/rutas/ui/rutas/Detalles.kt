@@ -624,7 +624,7 @@ fun ViajeScreen(it: Itinerary, onBack: () -> Unit, alVerOtras: (() -> Unit)? = n
                     Modifier.fillMaxSize(), buses = busesViaje, lineasBuses = lineasViaje, ahorro = true, alTocarBus = { b -> tocadoViaje = if (tocadoViaje == b) null else b; Tacto.tic() }, resaltado = tocadoViaje,
                     centro = it.legs.first().from.let { s -> s.lat to s.lon }, zoom = 13.0,
                     puntos = puntosViaje(it, guiando, guia),
-                    tramos = if (guiando) remember(it.id, guia.tramoActual, guia is Guia.Llegaste, yo?.let { p -> (p.first * 5000).toInt() to (p.second * 5000).toInt() }) { tramosGuiados(it, guia, yo) } else it.legs.map { l -> TramoMapa(l.path, if (l.mode == "transit") colorSistema(l.system) else LectorColors.Muted, discontinuo = l.mode != "transit") },
+                    tramos = if (guiando) remember(it.id, guia.tramoActual, guia is Guia.Llegaste, yo?.let { p -> (p.first * 5000).toInt() to (p.second * 5000).toInt() }) { tramosGuiados(it, guia, yo) } else it.legs.map { l -> TramoMapa(l.path, if (l.mode == "transit") colorSistema(l.system) else LectorColors.APieEnMapa, discontinuo = l.mode != "transit") },
                     yo = yo, encuadrar = it.legs.flatMap { l -> listOf(l.from.lat to l.from.lon, l.to.lat to l.to.lon) },
                     pedido = pedido, centrarEn = yo,
                 )
@@ -822,7 +822,7 @@ private fun TarjetaGuia(it: Itinerary, guia: Guia, terminar: () -> Unit) {
             Spacer(Modifier.height(if (compacta) 8.dp else 14.dp))
             PistaGuia(
                 fraccion = { fraccion.value }, paradas = if (guia is Guia.Caminando || compacta) 0 else total, hechas = hecho,
-                acento = if (urgente) Color.White else acento, tinta = tinta, aPie = guia is Guia.Caminando, compacta = compacta,
+                acento = if (urgente) Color.White else LectorColors.linea(acento), tinta = tinta, aPie = guia is Guia.Caminando, compacta = compacta,
             )
             if (!compacta) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(rotulo, style = LectorType.Label, color = suave, modifier = Modifier.weight(1f))
@@ -842,7 +842,7 @@ private val Recorrido = Color(0xFF55565C)
 private fun tramosGuiados(it: Itinerary, guia: Guia, yo: Pair<Double, Double>?): List<TramoMapa> {
     val actual = guia.tramoActual ?: if (guia is Guia.Llegaste) it.legs.size else -1
     return it.legs.flatMapIndexed { i, l ->
-        val color = if (l.mode == "transit") colorSistema(l.system) else LectorColors.Muted
+        val color = if (l.mode == "transit") colorSistema(l.system) else LectorColors.APieEnMapa
         val pie = l.mode != "transit"
         when {
             i < actual -> listOf(TramoMapa(l.path, Recorrido, pie))
@@ -1023,7 +1023,7 @@ private fun IconoGuia(it: Itinerary, guia: Guia, urgente: Boolean, acento: Color
             is Guia.EnBus -> Icon(if (guia.bajarYa || (guia.enParada && guia.faltan == 0)) Icons.Rounded.NotificationsActive else Icons.Rounded.DirectionsBus, null, tint = tinta, modifier = Modifier.size(22.dp))
             is Guia.EnParada -> Icon(Icons.Rounded.DirectionsBus, null, tint = tinta, modifier = Modifier.size(22.dp))
             Guia.Llegaste -> Icon(Icons.Rounded.Flag, null, tint = tinta, modifier = Modifier.size(22.dp))
-            else -> PuntoVivo()
+            else -> PuntoVivo(sobreClaro = true)
         }
     }
 }
@@ -1061,7 +1061,7 @@ private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, t
         Box(Modifier.width(44.dp).fillMaxHeight(), Alignment.TopCenter) {
             val grueso = actual
             Box(Modifier.padding(top = 26.dp).width(if (grueso) 4.dp else 2.dp).fillMaxHeight().clip(SuaveShape(2.dp))
-                .background(if (grueso) (if (bus) color else LectorColors.Text) else LectorColors.PillFill))
+                .background(if (grueso) (if (bus) LectorColors.linea(color) else LectorColors.Text) else LectorColors.PillFill))
             Box(Modifier.padding(top = 22.dp).size(32.dp).clip(CircleShape)
                 .background(if (actual) LectorColors.Text else if (hecho) color else LectorColors.Card)
                 .then(if (actual || hecho) Modifier else Modifier.border(1.dp, LectorColors.PillFill, CircleShape)), Alignment.Center) {
@@ -1072,7 +1072,7 @@ private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, t
                     else -> Icons.AutoMirrored.Rounded.DirectionsWalk
                 }
                 Icon(ic, if (hecho) "Hecho" else if (bus) "Bus" else if (transbordo) "Transbordo" else "A pie",
-                    tint = if (actual) LectorColors.Bg else if (hecho) Color.White else if (bus) color else LectorColors.Text, modifier = Modifier.size(17.dp))
+                    tint = if (actual) LectorColors.Bg else if (hecho) Color.White else if (bus) LectorColors.linea(color) else LectorColors.Text, modifier = Modifier.size(17.dp))
             }
         }
         Spacer(Modifier.width(6.dp))
@@ -1100,7 +1100,7 @@ private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, t
                 }
                 if (bus) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
-                        if (l.live) { PuntoVivo(7.dp); Spacer(Modifier.width(6.dp)) }
+                        if (l.live) { PuntoVivo(7.dp, sobreClaro = actual); Spacer(Modifier.width(6.dp)) }
                         Text("${destinoVisible(l)?.let { "Hacia $it · " } ?: ""}en ${l.from.name} · ${if (l.live) "en vivo" else "según horario"}",
                             style = LectorType.Label, color = tenue)
                     }
@@ -1130,7 +1130,7 @@ private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, t
                         Column(Modifier.padding(top = 4.dp)) {
                             if (bus) l.stops.forEach { p ->
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                                    Box(Modifier.size(10.dp).clip(CircleShape).border(2.dp, color, CircleShape))
+                                    Box(Modifier.size(10.dp).clip(CircleShape).border(2.dp, if (actual) color else LectorColors.linea(color), CircleShape))
                                     Spacer(Modifier.width(10.dp))
                                     Text(p.name, style = LectorType.Label, color = tinta, maxLines = 2, modifier = Modifier.weight(1f))
                                     p.at?.let { Text(hora(it), style = LectorType.Label, color = tenue) }

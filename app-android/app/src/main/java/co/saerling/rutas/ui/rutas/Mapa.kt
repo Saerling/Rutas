@@ -59,15 +59,15 @@ object EstilosMapa {
     val base: Int get() = bases[TemaActual.luz].let { if (it == 0) 0xFF0B0B0C.toInt() else it }
 
     /**
-     * Tiñe los grises del mapa con el tono de la luz: cada gris queda igual de claro, pero cálido de día y azul en Nord.
+     * Tiñe los grises del mapa con el tono de la luz: cálido de día y azul en Nord, con los nombres un poco más claros.
      * Solo toca colores fijos del estilo; las rutas, los buses y el tráfico se ponen después y conservan el suyo.
      */
     fun tenir(s: Style) {
         val i = TemaActual.luz
         if (bases[i] == 0) return
-        fun tinte(c: Int): Int {
+        fun tinte(c: Int, brillo: Float = 1.05f): Int {
             val l = (0.2126f * AColor.red(c) + 0.7152f * AColor.green(c) + 0.0722f * AColor.blue(c)) / 255f
-            val f = ((l - .05f) * .95f).coerceIn(0f, 1f)
+            val f = ((l - .05f) * brillo).coerceIn(0f, 1f)
             fun k(a: Int, b: Int) = (a + (b - a) * f).toInt().coerceIn(0, 255)
             return AColor.argb(AColor.alpha(c), k(AColor.red(bases[i]), AColor.red(claros[i])), k(AColor.green(bases[i]), AColor.green(claros[i])), k(AColor.blue(bases[i]), AColor.blue(claros[i])))
         }
@@ -76,7 +76,7 @@ object EstilosMapa {
                 is org.maplibre.android.style.layers.BackgroundLayer -> capa.setProperties(org.maplibre.android.style.layers.PropertyFactory.backgroundColor(tinte(capa.backgroundColorAsInt)))
                 is org.maplibre.android.style.layers.FillLayer -> capa.setProperties(org.maplibre.android.style.layers.PropertyFactory.fillColor(tinte(capa.fillColorAsInt)))
                 is LineLayer -> capa.setProperties(lineColor(tinte(capa.lineColorAsInt)))
-                is SymbolLayer -> capa.setProperties(textColor(tinte(capa.textColorAsInt)), textHaloColor(tinte(capa.textHaloColorAsInt)))
+                is SymbolLayer -> capa.setProperties(textColor(tinte(capa.textColorAsInt, 1.5f)), textHaloColor(tinte(capa.textHaloColorAsInt)))
             }
         }
     }
@@ -259,7 +259,7 @@ fun Mapa(
     }
 
     // Estilo según el tema; al cambiar, las capas se vuelven a poner.
-    val luzMapa = TemaActual.luz
+    val luzMapa = EstilosMapa.base
     LaunchedEffect(mapa, url, luzMapa) {
         val m = mapa ?: return@LaunchedEffect
         // Mientras carga el estilo nuevo nadie toca el viejo (MapLibre lanza error si se usa uno reemplazado).
@@ -652,6 +652,12 @@ fun colorIncidente(tipo: String, magnitud: Int): Color = when (tipo) {
     else -> when (magnitud) { 3, 4 -> Color(0xFFB4232A); 2 -> Color(0xFFE5484D); else -> Color(0xFFF2A33D) }
 }
 
+/** El mismo aviso para un ícono en la página: los tonos que se leen sobre la luz. */
+fun letraIncidente(tipo: String, magnitud: Int): Color = when (tipo) {
+    "cierre", "accidente" -> LectorColors.Error; "obra" -> LectorColors.Tarde
+    else -> if (magnitud >= 2) LectorColors.Error else LectorColors.Tarde
+}
+
 /** Hay una página a pantalla completa encima del mapa (lo pone RutasApp): el bucle de buses se detiene mientras tanto. */
 object TapaMapa {
     var activa by androidx.compose.runtime.mutableStateOf(false)
@@ -680,7 +686,7 @@ private fun sinEstiron(vista: MapView) {
             // Con una foto puesta (abrir y cerrar rápido) sirve la misma: lo que hay debajo aún no está listo.
             if (foto == null && ancho > 0 && alto > 0) runCatching { textura.getBitmap(ancho, alto) }.getOrNull()?.let { b ->
                 b.density = android.graphics.Bitmap.DENSITY_NONE
-                val f = android.widget.ImageView(vista.context).apply { scaleType = android.widget.ImageView.ScaleType.CENTER; setImageBitmap(b); setBackgroundColor(if (TemaActual.oscuro) 0xFF0E0E0E.toInt() else 0xFFF2F2F0.toInt()) }
+                val f = android.widget.ImageView(vista.context).apply { scaleType = android.widget.ImageView.ScaleType.CENTER; setImageBitmap(b); setBackgroundColor(EstilosMapa.base) }
                 f.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
                 vista.addView(f, 1, android.widget.FrameLayout.LayoutParams(-1, -1))
                 f.layout(0, 0, w, h)

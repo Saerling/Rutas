@@ -169,6 +169,17 @@ class CapturasTest {
     @Test fun vias() = capturar("15-vias") { RutasApp(almacen, capaInicial = Capa.Vias) }
     @Test fun bibliotecaFx() = capturar("11-biblioteca-fx") { RutasApp(almacen, capaInicial = Capa.BibliotecaFx) }
     @Test fun cercaClaro() = capturar("09-cerca-claro", oscuro = false) { RutasApp(almacen) }
+    // De día y en Nord, las que más color llevan encima de la luz.
+    private fun plan() = Json { ignoreUnknownKeys = true; coerceInputValues = true }.decodeFromString<PlanResult>(dato("plan"))
+    @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun viajeDia() { val p = plan(); capturar("40-viaje-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Viaje(p.itineraries.first())) } }
+    @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun viajeNord() { val p = plan(); capturar("41-viaje-nord", nord = true) { RutasApp(almacen, capaInicial = Capa.Viaje(p.itineraries.first())) } }
+    @Config(qualifiers = "w411dp-h2400dp-xhdpi") @Test fun viasDia() = capturar("42-vias-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Vias) }
+    @Test fun tarjetaDia() = capturar("43-tarjeta-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Tarjeta) }
+    @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun ajustesDia() = capturar("44-ajustes-dia", oscuro = false) { RutasApp(almacen, Pestana.Ajustes) }
+    @Test fun bibliotecaDia() = capturar("45-biblioteca-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.BibliotecaFx) }
+    @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun personalizacionDia() = capturar("46-personalizacion-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Personalizacion) }
+    @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun cercaNord() = capturar("47-cerca-nord", nord = true) { RutasApp(almacen) }
+
     @Test fun actualizacion() = capturar("10-actualizacion") {
         co.saerling.rutas.ui.mochy.HojaActualizacion(
             "Nueva versión disponible", "Rutas 0.2.7 (compilación 7) está lista para descargar. Tienes la 0.2.6.",

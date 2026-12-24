@@ -241,8 +241,8 @@ fun TarjetaProximo(
  * y, con varias filas en pantalla, el teléfono redibujaba a 60 cuadros por segundo sin parar (batería).
  */
 @Composable
-fun PuntoVivo(tam: Dp = 8.dp) {
-    val verde = LectorColors.Bien
+fun PuntoVivo(tam: Dp = 8.dp, sobreClaro: Boolean = false) {
+    val verde = if (sobreClaro) Color(0xFF1F7A4A) else LectorColors.Bien
     Box(Modifier.size(tam + 4.dp).clip(CircleShape).background(verde.copy(alpha = 0.25f)), Alignment.Center) {
         Box(Modifier.size(tam).clip(CircleShape).background(verde))
     }

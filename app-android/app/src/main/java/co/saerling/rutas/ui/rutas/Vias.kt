@@ -126,8 +126,8 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
                 items(inc.take(15).size) { k ->
                     val i = inc[k]
                     Row(Modifier.fillMaxWidth().resaltable { foco = i.lat to i.lon; vez++; pagina.verMapa() }.padding(horizontal = Margen, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(colorIncidente(i.kind, i.magnitude).copy(alpha = 0.16f)), Alignment.Center) {
-                            Icon(when (i.kind) { "accidente" -> Icons.Rounded.CarCrash; "cierre" -> Icons.Rounded.Block; "obra" -> Icons.Rounded.Construction; "trancon" -> Icons.Rounded.Traffic; else -> Icons.Rounded.Warning }, null, tint = colorIncidente(i.kind, i.magnitude), modifier = Modifier.size(20.dp))
+                        Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(LectorColors.Placa), Alignment.Center) {
+                            Icon(when (i.kind) { "accidente" -> Icons.Rounded.CarCrash; "cierre" -> Icons.Rounded.Block; "obra" -> Icons.Rounded.Construction; "trancon" -> Icons.Rounded.Traffic; else -> Icons.Rounded.Warning }, null, tint = letraIncidente(i.kind, i.magnitude), modifier = Modifier.size(20.dp))
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {

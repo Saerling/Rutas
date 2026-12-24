@@ -116,10 +116,12 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
     val densidad = androidx.compose.ui.platform.LocalDensity.current
     val medirFlota = Modifier.onSizeChanged { SobreBarraFlota.alto = with(densidad) { it.height.toDp() } }
 
+    val capa = pila.lastOrNull()
+    val pasoCapas = androidx.compose.animation.core.updateTransition(capa, label = "capas")
     LuzPaginas.Preparar()
-    // Una sola luz quieta detrás de todas las pestañas. Con una página encima (que trae la suya) no se dibuja.
+    // Una sola luz quieta detrás de todas las pestañas. Con una página encima (que trae la suya) no se dibuja, salvo mientras cambian.
     Box(Modifier.fillMaxSize().onSizeChanged { LuzPaginas.alto = it.height.toFloat() }) {
-        Box(Modifier.fillMaxSize().raizCristal(CristalApp).fondoLuz { !(tapado && retroceso.value >= 0.999f && GestoAtras.progreso <= 0f) }) {
+        Box(Modifier.fillMaxSize().raizCristal(CristalApp).fondoLuz { !(tapado && !pasoCapas.isRunning && retroceso.value >= 0.999f && GestoAtras.progreso <= 0f) }) {
             FondoVivo(Aspecto.fondo, Modifier.fillMaxSize(), fijo = tapado || pestana == Pestana.Cerca, acento = androidx.compose.material3.MaterialTheme.colorScheme.primary)
             AnimatedContent(
                 targetState = pestana, label = "pestanas",
@@ -154,9 +156,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
         }
 
         // Páginas encima: crecen desde donde tocaste y, al volver, se encogen hacia arriba (las rutas «de portada» de Mochy).
-        val capa = pila.lastOrNull()
-        AnimatedContent(
-            targetState = capa, label = "capas",
+        pasoCapas.AnimatedContent(
             transitionSpec = {
                 val vuelta = targetState == null || (initialState != null && pila.size < 2 && targetState != initialState && initialState !in pila)
                 if (Mov.reducido) ContentTransform(fadeIn(tween(120)), fadeOut(tween(100)))
