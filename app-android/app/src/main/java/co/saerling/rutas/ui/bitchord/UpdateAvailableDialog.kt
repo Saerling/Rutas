@@ -179,7 +179,7 @@ fun UpdateAvailableDialog(
                         text = "Novedades",
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.W600),
-                        color = LectorColors.Text.copy(alpha = 0.6f),
+                        color = LectorColors.Muted,
                         textAlign = TextAlign.Start,
                     )
                     Box(

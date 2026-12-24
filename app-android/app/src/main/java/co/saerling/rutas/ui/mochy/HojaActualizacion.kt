@@ -86,7 +86,7 @@ fun HojaActualizacion(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(titulo, style = EstiloTitulo, color = MenuContent, maxLines = 2)
-                    if (!detalle.isNullOrBlank()) Text(detalle, style = EstiloSub, color = MenuContent.copy(alpha = 0.6f), modifier = Modifier.padding(top = 2.dp))
+                    if (!detalle.isNullOrBlank()) Text(detalle, style = EstiloSub, color = LectorColors.Muted, modifier = Modifier.padding(top = 2.dp))
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -95,7 +95,7 @@ fun HojaActualizacion(
                 color = if (estado is EstadoDescarga.Fallo) LectorColors.Error else MenuContent.copy(alpha = 0.78f),
             )
             if (estado is EstadoDescarga.Fallo) {
-                Text(estado.mensaje, style = EstiloSub, color = MenuContent.copy(alpha = 0.6f), modifier = Modifier.padding(top = 4.dp))
+                Text(estado.mensaje, style = EstiloSub, color = LectorColors.Muted, modifier = Modifier.padding(top = 4.dp))
             }
             // El avance llena una cápsula fina, como la barra de progreso del reproductor de Mochy.
             AnimatedVisibility(
@@ -115,7 +115,7 @@ fun HojaActualizacion(
                     Modifier.fillMaxWidth().clip(SuaveShape(20.dp)).background(MenuRowSurface)
                         .heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(16.dp),
                 ) {
-                    Text("Novedades", style = EstiloEtiqueta, color = MenuContent.copy(alpha = 0.6f))
+                    Text("Novedades", style = EstiloEtiqueta, color = LectorColors.Muted)
                     Spacer(Modifier.height(8.dp))
                     Text(limpiarNotas(notas), style = EstiloCuerpo, color = MenuContent)
                 }

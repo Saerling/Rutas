@@ -339,8 +339,8 @@ private fun TarjetaSlider(
         Spacer(Modifier.height(4.dp))
         SliderFino(fraccion, alCambiar, activo)
         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            LText(inicio, EstiloEtiquetaPeque, color = ColP.Texto.copy(alpha = 0.5f))
-            LText(fin, EstiloEtiquetaPeque, color = ColP.Texto.copy(alpha = 0.5f))
+            LText(inicio, EstiloEtiquetaPeque, color = LectorColors.Muted)
+            LText(fin, EstiloEtiquetaPeque, color = LectorColors.Muted)
         }
     }
 }
@@ -396,7 +396,7 @@ private fun <T> CarruselEstilos(
                 if (pager.currentPage != pagina) scope.launch { pager.animateScrollToPage(pagina) }
             }) { previa(e) }
         }
-        LText("Desliza para ver más, toca para usarlo", EstiloPie, Modifier.padding(start = MargenPagina, top = 10.dp), color = ColP.Texto.copy(alpha = 0.45f))
+        LText("Desliza para ver más, toca para usarlo", EstiloPie, Modifier.padding(start = MargenPagina, top = 10.dp), color = LectorColors.Muted)
     }
 }
 

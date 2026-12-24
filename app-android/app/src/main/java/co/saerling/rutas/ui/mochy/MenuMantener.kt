@@ -4,6 +4,7 @@
 // Shiori: la portada es la foto del elemento que se mantuvo pulsado (HeldItem), recortada a su parte de arriba.
 package co.saerling.rutas.ui.mochy
 
+import co.saerling.rutas.ui.LectorColors
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -94,7 +95,7 @@ private fun SheetHeader(held: HeldItem?, title: String, subtitle: String?, onCli
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
-                        subtitle, color = MenuContent.copy(alpha = 0.6f), fontFamily = InterFontFamily, fontSize = 13.sp,
+                        subtitle, color = LectorColors.Muted, fontFamily = InterFontFamily, fontSize = 13.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
                     )
                 }
