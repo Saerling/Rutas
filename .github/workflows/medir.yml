@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       antes: { description: "Versión de antes (no = medir solo la de después)", default: "v0.2.76" }
-      solo_fotos: { description: "si = solo las fotos de la página y el mapa, sin medir", default: "no" }
+      solo_fotos: { description: "si = solo las fotos de la página y el mapa; buscar = medir solo Buscar", default: "no" }
       despues: { description: "Versión de después", default: "main" }
 permissions: { contents: write }
 concurrency: { group: medir, cancel-in-progress: true }
@@ -76,7 +76,7 @@ jobs:
               encender; rm -rf salida/$v
               python3 guion/scripts/medir.py $v.apk salida/$v || true
               [ "$SOLO_FOTOS" = si ] && [ -s salida/$v/9-nord-mapa.png ] && break
-              python3 -c "import json;assert json.load(open('salida/$v/medidas.json'))['cerca']['cpu_pct'] is not None" 2>/dev/null && break
+              python3 -c "import json;m=json.load(open('salida/$v/medidas.json')); assert (m.get('cerca') or m['buscar'])['cpu_pct'] is not None" 2>/dev/null && break
             done
           done
           cat salida/*/medidas.json || true

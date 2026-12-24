@@ -121,6 +121,16 @@ if os.environ.get("SOLO_FOTOS") == "si":
     sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(12)
     fotos(); sys.exit()
 
+if os.environ.get("SOLO_FOTOS") == "buscar":
+    # Solo Buscar con el teclado abierto y el cursor titilando, dos minutos.
+    sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(25)
+    tocar("Bajar a la página", intentos=2); time.sleep(3)
+    tocar("Buscar", exacto=True); time.sleep(3); tocar("K635, B10"); time.sleep(8); foto("3-buscar")
+    m["buscar"] = tramo("buscar", uid); m["buscar2"] = tramo("buscar2", uid)
+    with open(f"{salida}/medidas.json", "w") as f:
+        json.dump(m, f, ensure_ascii=False, indent=1)
+    sys.exit()
+
 # Arranque en frío: mediana de 7, después de una primera vez que no cuenta.
 sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(12)
 # La apertura en video, en frío: el ícono en la pantalla de inicio del sistema y cómo se enciende la app.
@@ -162,6 +172,7 @@ time.sleep(3); foto("8-mapa-cerrado"); grab.wait(); adb("pull", "/sdcard/v.mp4",
 m["abrio_buscar"] = tocar("Buscar", exacto=True)
 time.sleep(3)
 tocar("K635, B10", "Paradero, ruta", "paradero o ruta", "Busca", intentos=2); time.sleep(1)
+m["buscar"] = tramo("buscar", uid)
 sh("input text B10"); time.sleep(6); foto("3-buscar")
 m["abrio_ruta"] = tocar("Portal Norte", "Troncal")
 time.sleep(15); foto("4-ruta")

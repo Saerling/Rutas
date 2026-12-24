@@ -99,11 +99,12 @@ private object CampoLuz {
 }
 
 /** El grano: un mosaico de 128 con puntos claros y oscuros muy tenues. Uno solo para toda la app; [fuerza] lo atenúa. */
-private val MosaicoGrano by lazy {
+private val MosaicoGrano by lazy { mosaico(1f) }
+private fun mosaico(parte: Float): Bitmap {
     val n = 128
     val azar = java.util.Random(7)
-    val px = IntArray(n * n) { val g = (azar.nextFloat() - .5f) * .15f; val a = (kotlin.math.abs(g) * 255f).toInt(); if (g > 0f) (a shl 24) or 0xFFFFFF else a shl 24 }
-    Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+    val px = IntArray(n * n) { val g = (azar.nextFloat() - .5f) * .15f; val a = (kotlin.math.abs(g) * 255f * parte + if (parte < 1f) .5f else 0f).toInt(); if (g > 0f) (a shl 24) or 0xFFFFFF else a shl 24 }
+    return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
 }
 private fun grano(fuerza: Float) = Paint().apply { shader = BitmapShader(MosaicoGrano, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT); alpha = (255 * fuerza / .13f).toInt().coerceIn(0, 255) }
 private val Grano: Paint by lazy { grano(.13f) }
@@ -115,8 +116,13 @@ private val Grano: Paint by lazy { grano(.13f) }
 object LuzPaginas {
     private var imagen by androidx.compose.runtime.mutableStateOf<Bitmap?>(null)
     private var pincelGrano = Paint()
+    private var granoSuave: Bitmap? = null
     private val pincel = Paint(Paint.FILTER_BITMAP_FLAG)
     private val marco = RectF()
+    // Luz y grano en una sola pasada opaca (Android 9+): pintarlos aparte costaba el doble en cada cuadro, hasta en el
+    // parpadeo del cursor de un campo. Se rehace solo si cambian la imagen o el tamaño.
+    private val junto = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var juntoDe: Bitmap? = null; private var juntoAncho = 0f; private var juntoAlto = 0f
     /** El alto de la pantalla en píxeles: un pedazo de la luz (el velo de arriba) se dibuja en la escala de toda ella. */
     var alto = 0f
 
@@ -130,7 +136,8 @@ object LuzPaginas {
                 CampoLuz.pintar(px, ANCHO, ALTO, SEMILLA, p)
                 Bitmap.createBitmap(px, ANCHO, ALTO, Bitmap.Config.ARGB_8888)
             }
-            pincelGrano = grano(p.grano); imagen = nueva
+            val suave = if (android.os.Build.VERSION.SDK_INT >= 28) withContext(Dispatchers.Default) { mosaico(p.grano / .13f) } else null
+            pincelGrano = grano(p.grano); granoSuave = suave; imagen = nueva
         }
     }
 
@@ -138,6 +145,16 @@ object LuzPaginas {
         val img = imagen
         if (img == null) { drawRect(LectorColors.Bg); return }
         drawIntoCanvas { c ->
+            granoSuave?.let { g ->
+                if (juntoDe !== img || juntoAncho != size.width || juntoAlto != alto) {
+                    val luz = BitmapShader(img, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                    luz.setLocalMatrix(android.graphics.Matrix().apply { setScale(size.width / ANCHO, alto / ALTO) })
+                    junto.shader = android.graphics.ComposeShader(luz, BitmapShader(g, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT), android.graphics.PorterDuff.Mode.SRC_OVER)
+                    juntoDe = img; juntoAncho = size.width; juntoAlto = alto
+                }
+                c.nativeCanvas.drawRect(0f, 0f, size.width, size.height, junto)
+                return
+            }
             marco.set(0f, 0f, size.width, alto)
             c.nativeCanvas.drawBitmap(img, null, marco, pincel)
             c.nativeCanvas.drawRect(0f, 0f, size.width, size.height, pincelGrano)
