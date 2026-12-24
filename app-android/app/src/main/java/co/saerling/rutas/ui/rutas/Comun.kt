@@ -75,7 +75,7 @@ fun PaginaPestana(
     val desplazado by androidx.compose.runtime.remember(estado) {
         androidx.compose.runtime.derivedStateOf { estado.firstVisibleItemIndex > 0 || estado.firstVisibleItemScrollOffset > 150 }
     }
-    Box(Modifier.fillMaxSize().background(LectorColors.Bg)) {
+    Box(Modifier.fillMaxSize().then(if (atras != null) Modifier.fondoLuz() else Modifier)) {
         LazyColumn(state = estado, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = FinLista)) {
             item("titulo") {
                 Column(Modifier.statusBarsPadding().padding(horizontal = Margen).padding(top = 72.dp, bottom = 12.dp)) {
@@ -141,7 +141,7 @@ fun Insignia(codigo: String, sistema: String?, grande: Boolean = false, solida: 
     val tinta = if (solida) LectorColors.Bg else LectorColors.Text
     Row(
         Modifier.clip(forma)
-            .then(if (solida) Modifier.background(LectorColors.Text) else Modifier.border(1.dp, LectorColors.Muted.copy(alpha = 0.35f), forma))
+            .then(if (solida) Modifier.background(LectorColors.Text) else Modifier.background(LectorColors.Placa))
             .padding(horizontal = if (grande) 11.dp else 8.dp, vertical = if (grande) 5.dp else 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -242,7 +242,7 @@ fun TarjetaProximo(
  */
 @Composable
 fun PuntoVivo(tam: Dp = 8.dp) {
-    val verde = Color(0xFF34C759)
+    val verde = LectorColors.Bien
     Box(Modifier.size(tam + 4.dp).clip(CircleShape).background(verde.copy(alpha = 0.25f)), Alignment.Center) {
         Box(Modifier.size(tam).clip(CircleShape).background(verde))
     }

@@ -151,17 +151,16 @@ private val EstiloTextoPildora = TextStyle(fontFamily = LectorFont, fontWeight =
 
 // Colores de LabColors de Mochy, con su equivalente en tema claro.
 private object ColP {
-    private val o get() = TemaActual.oscuro
-    val Tarjeta get() = if (o) Color(0xFF1C1C1E) else Color.White
-    val Fila get() = if (o) Color(0xFF26262A) else Color(0xFFEDEDF1)
-    val Marco get() = if (o) Color(0xFF2B2B2D) else Color(0xFFE6E6EA)
+    val Tarjeta get() = LectorColors.Card
+    val Fila get() = LectorColors.CardHigh
+    val Marco get() = LectorColors.PillFill
     val Texto get() = LectorColors.Text
-    val Arte get() = if (o) Brush.verticalGradient(listOf(Color(0xFF636365), Color(0xFF3F3F41))) else Brush.verticalGradient(listOf(Color(0xFFC9C9CE), Color(0xFFAEAEB4)))
-    val ArteClaro get() = if (o) Color(0xFF7C7C7E) else Color(0xFFB9B9BF)
+    val Arte get() = Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x38FFFFFF)))
+    val ArteClaro get() = Color(0x80FFFFFF)
     val Tinta get() = LectorColors.Text.copy(alpha = 0.92f)
     val Hueso get() = LectorColors.Text.copy(alpha = 0.2f)
     val HuesoTenue get() = LectorColors.Text.copy(alpha = 0.1f)
-    val Muestra get() = if (o) Color(0xFFD9D9D9) else Color(0xFF8E8E96)
+    val Muestra get() = Color(0xFFD9D9D9)
 }
 
 /** Las velocidades en las que se para el slider de animación, de la más lenta a la más rápida (las de Mochy). */
@@ -199,7 +198,7 @@ fun PersonalizacionScreen(almacen: Almacen, onBack: () -> Unit, onBibliotecaFx: 
     val abajo = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val vistas = SeccionP.entries.filter { it.coincide(q) }
     Box(
-        Modifier.fillMaxSize().background(LectorColors.Bg).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().fondoLuz().verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -573,13 +572,14 @@ private fun radioEscalado(r: Dp, e: Float): Dp = (r * e).coerceIn(0.dp, 14.dp)
 
 @Composable
 private fun TemaPrevia(m: ModoTema) {
-    val (fondo, tarjeta, texto) = when (m) {
-        ModoTema.CLARO -> Triple(Color(0xFFF4F2EC), Color(0xFFFFFDF8), Color(0xFF17150F))
-        ModoTema.NORD -> Triple(Color(0xFF2E3440), Color(0xFF434C5E), Color(0xFFECEFF4))
-        ModoTema.OSCURO -> Triple(Color(0xFF111114), Color(0xFF26262C), Color.White)
-        ModoTema.OSCURO_PURO -> Triple(Color.Black, Color(0xFF1E1E20), Color.White)
-        ModoTema.SISTEMA -> Triple(Color(0xFF6B6B73), Color(0xFFB0B0B8), Color.White)
-    }
+    // Cada tema con los tres tonos de su luz.
+    val cual = when (m) { ModoTema.CLARO, ModoTema.SISTEMA -> 0; ModoTema.OSCURO_PURO -> 1; ModoTema.OSCURO -> 2; ModoTema.NORD -> 3 }
+    fun tono(t: Triple<Float, Float, Float>) = Color(t.first / 255f, t.second / 255f, t.third / 255f)
+    val p = PaletaLuz.Paginas[cual]
+    val fin = if (m == ModoTema.SISTEMA) PaletaLuz.Paginas[1] else p
+    val fondo = Brush.linearGradient(listOf(tono(p.fondo), tono(p.medio), tono(p.brillo).let { if (m == ModoTema.SISTEMA) tono(fin.medio) else it }, tono(fin.fondo)))
+    val tarjeta = Color.White.copy(alpha = if (m == ModoTema.OSCURO_PURO || m == ModoTema.OSCURO) .1f else .16f)
+    val texto = Color.White
     Column(Modifier.fillMaxSize().background(fondo).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(50.dp, 7.dp).background(texto, RoundedCornerShape(50)))
         repeat(3) {

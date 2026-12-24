@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.ui.unit.Dp
 import co.saerling.rutas.ui.LectorColors
+import co.saerling.rutas.ui.fondoLuz
 import co.saerling.rutas.ui.Mov
 import kotlin.math.PI
 import kotlin.math.sin
@@ -137,7 +138,7 @@ fun SubSettingsScaffold(
         if (collapseProgress < 0.5f) searchOverlayVisible = false
     }
 
-    Box(modifier = modifier.fillMaxSize().background(LectorColors.Bg)) {
+    Box(modifier = modifier.fillMaxSize().fondoLuz()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

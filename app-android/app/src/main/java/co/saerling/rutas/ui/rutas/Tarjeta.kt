@@ -194,12 +194,12 @@ private fun Resultado(t: TuLlave.Tarjeta, leidaA: String?, otraVez: () -> Unit) 
         DibujoTarjeta(Modifier.fillMaxWidth().aspectRatio(1.586f), t.numero.ifBlank { null })
         Spacer(Modifier.height(22.dp))
         Text("SALDO EN LA TARJETA", style = LectorType.Eyebrow, color = LectorColors.Muted)
-        Text(if (t.saldo < 0) "−${pesos(-t.saldo)}" else pesos(t.saldo), style = LectorType.Numero.copy(fontSize = 46.sp, lineHeight = 48.sp), color = if (t.saldo < 0) Color(0xFFE5484D) else LectorColors.Text)
+        Text(if (t.saldo < 0) "−${pesos(-t.saldo)}" else pesos(t.saldo), style = LectorType.Numero.copy(fontSize = 46.sp, lineHeight = 48.sp), color = if (t.saldo < 0) LectorColors.Error else LectorColors.Text)
         if (leidaA != null) Text("Leído a las $leidaA", style = LectorType.Label, color = LectorColors.Muted)
         Spacer(Modifier.height(12.dp))
         val viajes = (t.saldo / PASAJE_COP).coerceAtLeast(0)
-        Row(Modifier.clip(SuaveShape(14.dp)).background(if (viajes == 0) Color(0xFFE5484D).copy(alpha = 0.14f) else acento.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.DirectionsBus, null, tint = if (viajes == 0) Color(0xFFE5484D) else acento, modifier = Modifier.size(16.dp))
+        Row(Modifier.clip(SuaveShape(14.dp)).background(if (viajes == 0) LectorColors.Error.copy(alpha = 0.16f) else acento.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.DirectionsBus, null, tint = if (viajes == 0) LectorColors.Error else acento, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(if (viajes == 0) "No te alcanza para un pasaje (${pesos(PASAJE_COP)})" else "Te alcanza para $viajes pasaje${if (viajes > 1) "s" else ""}", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text)
         }
@@ -351,7 +351,7 @@ private fun FilaMovimiento(m: TuLlave.Movimiento) {
             Text(m.fecha?.let { f -> "${f.substring(8, 10).trimStart('0')} ${MESES[f.substring(5, 7).toInt() - 1].take(3)} · ${f.substring(11, 16)}" } ?: "Sin fecha", style = LectorType.Label, color = LectorColors.Muted)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text("$signo${pesos(m.valor)}", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = if (signo == "+") Color(0xFF34C759) else LectorColors.Text)
+            Text("$signo${pesos(m.valor)}", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = if (signo == "+") LectorColors.Bien else LectorColors.Text)
             Text("Quedó en ${pesos(m.saldoDespues)}", style = LectorType.Label, color = LectorColors.Muted)
         }
     }

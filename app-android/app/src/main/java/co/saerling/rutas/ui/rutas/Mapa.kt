@@ -51,8 +51,37 @@ private const val INCLINADO = 12.0
 object EstilosMapa {
     const val CLARO = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
     const val OSCURO = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
-    fun actual() = if (TemaActual.oscuro) OSCURO else CLARO
+    fun actual() = OSCURO
+
+    /** Lo hondo del mapa en cada luz (día, noche, noche, Nord). De noche se queda como viene. */
+    private val bases = intArrayOf(0xFF1D0805.toInt(), 0, 0, 0xFF171B23.toInt())
+    private val claros = intArrayOf(0xFFFFE4D6.toInt(), 0, 0, 0xFFD8DEE9.toInt())
+    val base: Int get() = bases[TemaActual.luz].let { if (it == 0) 0xFF0B0B0C.toInt() else it }
+
+    /**
+     * Tiñe los grises del mapa con el tono de la luz: cada gris queda igual de claro, pero cálido de día y azul en Nord.
+     * Solo toca colores fijos del estilo; las rutas, los buses y el tráfico se ponen después y conservan el suyo.
+     */
+    fun tenir(s: Style) {
+        val i = TemaActual.luz
+        if (bases[i] == 0) return
+        fun tinte(c: Int): Int {
+            val l = (0.2126f * AColor.red(c) + 0.7152f * AColor.green(c) + 0.0722f * AColor.blue(c)) / 255f
+            val f = ((l - .05f) * .95f).coerceIn(0f, 1f)
+            fun k(a: Int, b: Int) = (a + (b - a) * f).toInt().coerceIn(0, 255)
+            return AColor.argb(AColor.alpha(c), k(AColor.red(bases[i]), AColor.red(claros[i])), k(AColor.green(bases[i]), AColor.green(claros[i])), k(AColor.blue(bases[i]), AColor.blue(claros[i])))
+        }
+        for (capa in s.layers) runCatching {
+            when (capa) {
+                is org.maplibre.android.style.layers.BackgroundLayer -> capa.setProperties(org.maplibre.android.style.layers.PropertyFactory.backgroundColor(tinte(capa.backgroundColorAsInt)))
+                is org.maplibre.android.style.layers.FillLayer -> capa.setProperties(org.maplibre.android.style.layers.PropertyFactory.fillColor(tinte(capa.fillColorAsInt)))
+                is LineLayer -> capa.setProperties(lineColor(tinte(capa.lineColorAsInt)))
+                is SymbolLayer -> capa.setProperties(textColor(tinte(capa.textColorAsInt)), textHaloColor(tinte(capa.textHaloColorAsInt)))
+            }
+        }
+    }
 }
+private typealias AColor = android.graphics.Color
 
 /** Colores de cada parte del sistema: los de Paradero (src/theme/palettes.ts), los mismos de los buses del mapa. */
 fun colorSistema(s: String?): Color = when (s) {
@@ -230,12 +259,13 @@ fun Mapa(
     }
 
     // Estilo según el tema; al cambiar, las capas se vuelven a poner.
-    LaunchedEffect(mapa, url) {
+    val luzMapa = TemaActual.luz
+    LaunchedEffect(mapa, url, luzMapa) {
         val m = mapa ?: return@LaunchedEffect
-        val oscuroMapa = TemaActual.oscuro
         // Mientras carga el estilo nuevo nadie toca el viejo (MapLibre lanza error si se usa uno reemplazado).
         estilo = null
         m.setStyle(Style.Builder().fromUri(url)) { s ->
+            EstilosMapa.tenir(s)
             s.addSource(GeoJsonSource("tramos"))
             s.addSource(GeoJsonSource("puntos"))
             s.addSource(GeoJsonSource("buses"))
@@ -246,7 +276,7 @@ fun Mapa(
             // Flujo de TomTom debajo de todo lo nuestro (encima de las calles del mapa base).
             s.addSource(org.maplibre.android.style.sources.RasterSource("flujo",
                 org.maplibre.android.style.sources.TileSet("2.2.0", co.saerling.rutas.data.Api.mosaicosTrafico(TemaActual.oscuro)).apply { minZoom = 10f; maxZoom = 18f }, 256))
-            s.addLayer(org.maplibre.android.style.layers.RasterLayer("flujo", "flujo").withProperties(rasterOpacity(0.7f), visibility(if (flujoActual.value) "visible" else "none")))
+            s.addLayer(org.maplibre.android.style.layers.RasterLayer("flujo", "flujo").withProperties(rasterOpacity(0.85f), visibility(if (flujoActual.value) "visible" else "none")))
             s.addLayer(LineLayer("incidentes-linea", "incidentes").withProperties(
                 lineColor(Expression.get("color")), lineWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(11, 2.5f), Expression.stop(16, 7f))),
                 lineOpacity(0.9f), lineCap("round"), lineJoin("round"),
@@ -260,7 +290,7 @@ fun Mapa(
                 s.addLayer(org.maplibre.android.style.layers.FillExtrusionLayer("edificios", "carto").apply {
                     sourceLayer = "building"; minZoom = 14.5f
                     setProperties(
-                        fillExtrusionColor(if (oscuroMapa) 0xFF1E1F23.toInt() else 0xFFE2E4E8.toInt()),
+                        fillExtrusionColor(when (luzMapa) { 0 -> 0xFF3A1A12.toInt(); 3 -> 0xFF2A313D.toInt(); else -> 0xFF1E1F23.toInt() }),
                         fillExtrusionHeight(Expression.coalesce(Expression.get("render_height"), Expression.literal(9))),
                         fillExtrusionBase(Expression.coalesce(Expression.get("render_min_height"), Expression.literal(0))),
                         fillExtrusionOpacity(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(14.5, 0f), Expression.stop(16, 0.85f))),
@@ -268,7 +298,7 @@ fun Mapa(
                 })
             }
             // Recorridos con borde del color del fondo y grosor según el zoom (como Paradero): se leen sobre cualquier calle.
-            val fondoMapa = if (TemaActual.oscuro) 0xFF0B0B0C.toInt() else 0xFFFFFFFF.toInt()
+            val fondoMapa = EstilosMapa.base
             s.addLayer(LineLayer("tramos-borde", "tramos").withProperties(lineColor(Expression.get("color")), lineWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(10, 8f), Expression.stop(16, 18f))), lineOpacity(0.16f), lineCap("round"), lineJoin("round"), lineBlur(4f)))
             s.addLayer(LineLayer("tramos-casco", "tramos").withProperties(lineColor(fondoMapa), lineWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(10, 5f), Expression.stop(16, 12f))), lineCap("round"), lineJoin("round")).withFilter(Expression.eq(Expression.get("punteado"), false)))
             s.addLayer(LineLayer("tramos-linea", "tramos").withProperties(lineColor(Expression.get("color")), lineWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(10, 3f), Expression.stop(16, 8f))), lineCap("round"), lineJoin("round")).withFilter(Expression.eq(Expression.get("punteado"), false)))
@@ -558,8 +588,8 @@ fun Mapa(
 
 @Composable
 private fun MapaFalso(modifier: Modifier, puntos: List<PuntoMapa>, tramos: List<TramoMapa>, buses: List<Bus>, entorno: EntornoMapa?) {
-    val fondo = if (TemaActual.oscuro) Color(0xFF17181A) else Color(0xFFECEEF1)
-    val calle = if (TemaActual.oscuro) Color(0xFF26272A) else Color.White
+    val fondo = when (TemaActual.luz) { 0 -> Color(0xFF1D0805); 3 -> Color(0xFF171B23); else -> Color(0xFF17181A) }
+    val calle = when (TemaActual.luz) { 0 -> Color(0xFF3B1D15); 3 -> Color(0xFF2C3440); else -> Color(0xFF26272A) }
     val ctx = LocalContext.current
     val oscuro = TemaActual.oscuro
     val iconos = remember(puntos, oscuro) { puntos.associate { it.id to IconosMapa.placa(ctx, it.estacion, it.fuerte, oscuro).asImageBitmap() } }
@@ -604,7 +634,7 @@ private fun desplazamientoEtiqueta(): Expression {
 
 /** Cómo va el tráfico según la velocidad de los buses en tráfico mixto (las paradas incluidas). */
 fun nivelTrafico(kmh: Int) = when { kmh >= 15 -> "fluido"; kmh >= 8 -> "moderado"; else -> "lento" }
-fun colorTrafico(nivel: String?): Color = when (nivel) { "fluido" -> Color(0xFF30B45A); "moderado" -> Color(0xFFF2A33D); "lento" -> Color(0xFFE5484D); else -> Color(0xFF8E8E93) }
+fun colorTrafico(nivel: String?): Color = when (nivel) { "fluido" -> Color(0xFF45CC72); "moderado" -> Color(0xFFF7B04A); "lento" -> Color(0xFFF26166); else -> Color(0xFF8E8E93) }
 private fun hexTrafico(nivel: String?) = String.format("#%06X", 0xFFFFFF and colorTrafico(nivel).toArgb())
 
 /** Distancia en metros entre dos puntos (lat, lon), aproximada para distancias cortas. */

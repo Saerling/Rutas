@@ -99,9 +99,9 @@ fun ModeloScreen(onBack: (() -> Unit)?) {
 @Composable
 private fun EstadoGrande(d: EstadoModelo) {
     val (color, titulo, texto) = when (d.estado) {
-        "activo" -> Triple(Color(0xFF34C759), "En uso", "El servidor ya corrige con el modelo los minutos de llegada, los buses sin GPS y el ritmo de cada bus en el mapa.")
-        "esperando" -> Triple(Color(0xFFF2A33D), "Aprendiendo", "Ya está juntando historial. Se entrena cada hora y se empieza a usar apenas se equivoque menos que el horario.")
-        else -> Triple(Color(0xFF8E8E93), "Juntando datos", "Todavía no hay historial: los minutos salen del horario oficial, como antes.")
+        "activo" -> Triple(LectorColors.Bien, "En uso", "El servidor ya corrige con el modelo los minutos de llegada, los buses sin GPS y el ritmo de cada bus en el mapa.")
+        "esperando" -> Triple(LectorColors.Tarde, "Aprendiendo", "Ya está juntando historial. Se entrena cada hora y se empieza a usar apenas se equivoque menos que el horario.")
+        else -> Triple(LectorColors.Muted, "Juntando datos", "Todavía no hay historial: los minutos salen del horario oficial, como antes.")
     }
     Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 6.dp), radio = 20.dp, color = LectorColors.CardHigh) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -115,7 +115,7 @@ private fun EstadoGrande(d: EstadoModelo) {
 
 @Composable
 private fun Cifra(titulo: String, valor: String, pie: String, modifier: Modifier, fuerte: Boolean = false) {
-    Column(modifier.clip(SuaveShape(20.dp)).background(if (fuerte) Color(0xFF34C759).copy(alpha = 0.14f) else LectorColors.PillFill).padding(12.dp)) {
+    Column(modifier.clip(SuaveShape(20.dp)).background(if (fuerte) LectorColors.Bien.copy(alpha = 0.14f) else LectorColors.PillFill).padding(12.dp)) {
         Text(titulo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted)
         Text(valor, style = LectorType.Hero.copy(fontWeight = FontWeight.Bold), color = LectorColors.Text)
         Text(pie, style = LectorType.Label, color = LectorColors.Muted)

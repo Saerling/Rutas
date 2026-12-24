@@ -3,6 +3,7 @@ package co.saerling.rutas.fx
 // Pantalla "Biblioteca de animaciones y funciones" (Ajustes → Personalización)
 // y las vistas previas en vivo de cada componente.
 
+import co.saerling.rutas.ui.fondoLuz
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
@@ -45,7 +46,7 @@ fun BibliotecaFxPantalla(items: List<FxItem>, onBack: () -> Unit, modifier: Modi
     val filtrados = remember(q, items) { if (q.isBlank()) items else items.filter { it.nombre.contains(q, true) || it.uso.contains(q, true) || it.origen.contains(q, true) } }
     val acento = MaterialTheme.colorScheme.primary
     DisposableEffect(abierto) { Fx.enPrevia = abierto; onDispose { Fx.enPrevia = null } }
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+    Column(modifier.fillMaxSize().fondoLuz().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             co.saerling.rutas.ui.rutas.Esfera(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", onBack)
             Spacer(Modifier.width(12.dp))

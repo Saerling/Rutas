@@ -280,7 +280,7 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
             if (tuyas.isNotEmpty()) item("tuyas") {
                 Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 20.dp, color = Color(0xFFF2A33D).copy(alpha = 0.16f), onClick = { abrir(Capa.Novedades) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Warning, null, tint = Color(0xFFF2A33D), modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Warning, null, tint = LectorColors.Tarde, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Hay cambios en tus rutas", style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, modifier = Modifier.weight(1f))
                         Icon(Icons.Rounded.ChevronRight, null, tint = LectorColors.Muted)
@@ -530,7 +530,7 @@ private fun ResumenVias(t: TraficoZona?, novedades: Int, incidentes: List<Incide
             }
         }
         if (novedades > 0) Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(SuaveShape(14.dp)).background(LectorColors.PillFill).pressable(abrirNovedades).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Warning, null, tint = Color(0xFFF2A33D), modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Warning, null, tint = LectorColors.Tarde, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("$novedades novedad${if (novedades > 1) "es" else ""}: desvíos y cierres", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, modifier = Modifier.weight(1f))
             Icon(Icons.Rounded.ChevronRight, null, tint = LectorColors.Muted, modifier = Modifier.size(18.dp))
@@ -922,7 +922,7 @@ private fun FilaPorTomar(lista: List<Pair<Leg, Itinerary>>, abrir: (Itinerary) -
                 Text(if (faltan <= 0) "Sale ya" else if (faltan < 60) "En $faltan min" else hora(l.start), style = LectorType.Hero.copy(fontSize = 22.sp), color = LectorColors.Text)
                 Text(l.from.name, style = LectorType.Label, color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(listOfNotNull(if (caminar > 0) "$caminar min a pie" else null, "llegas ${hora(x.end)}").joinToString(" · "), style = LectorType.Label, color = LectorColors.Muted, maxLines = 1)
-                if (caminar > 0 && faltan in 0 until caminar) Text("Puede que no alcances", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFFE5484D))
+                if (caminar > 0 && faltan in 0 until caminar) Text("Puede que no alcances", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Error)
             }
         }
     }

@@ -302,7 +302,7 @@ private fun LineaViene(b: Bus, a: Arrival, aqui: String, alTocar: () -> Unit) {
 private fun TarjetaAlerta(a: Alert, destacada: Boolean = false) {
     Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 8.dp), color = if (destacada) LectorColors.CardHigh else LectorColors.Card) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Warning, null, tint = Color(0xFFF2A33D), modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.Warning, null, tint = LectorColors.Tarde, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text(a.title.ifBlank { "Novedad del servicio" }, style = LectorType.Section, color = LectorColors.Text)
         }
@@ -927,7 +927,7 @@ private fun ResumenViaje(it: Itinerary, vivo: Boolean) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         @Composable fun Pild(t: String, fuerte: Boolean = false) = Text(t, style = LectorType.Label.copy(fontWeight = if (fuerte) FontWeight.SemiBold else FontWeight.Normal),
             color = LectorColors.Text, modifier = Modifier.clip(SuaveShape(10.dp)).background(LectorColors.PillFill).padding(horizontal = 10.dp, vertical = 6.dp))
-        if (vivo || it.live) Row(Modifier.clip(SuaveShape(10.dp)).background(Color(0xFF34C759).copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (vivo || it.live) Row(Modifier.clip(SuaveShape(10.dp)).background(LectorColors.Bien.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             PuntoVivo(6.dp); Spacer(Modifier.width(5.dp)); Text("En vivo", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text)
         }
         Pild(if (it.transfers == 0) "Directo" else "${it.transfers} transbordo${if (it.transfers > 1) "s" else ""}", fuerte = true)

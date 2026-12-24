@@ -114,13 +114,14 @@ fun App(almacen: Almacen, alCambiarTema: (Boolean) -> Unit) {
     val vez = remember { ArranqueRevelado.repetir }
     LaunchedEffect(ArranqueRevelado.repetir) { if (ArranqueRevelado.repetir > vez && !MovimientoReducido.activo && Aspecto.arranque != AnimArranque.NINGUNA) { ArranqueRevelado.valor = 0f; tapa = true; arranque = true } }
     val sistemaOscuro = isSystemInDarkTheme()
-    val oscuro = when (almacen.modoTema) { ModoTema.SISTEMA -> sistemaOscuro; ModoTema.CLARO -> false; else -> true }
+    // Toda la app va sobre la luz, con letra clara: el tema solo decide si está encendida (día), casi apagada o en Nord.
+    val dia = when (almacen.modoTema) { ModoTema.SISTEMA -> !sistemaOscuro; ModoTema.CLARO -> true; else -> false }
+    val oscuro = true
     val nord = almacen.modoTema == ModoTema.NORD
     val puro = almacen.modoTema != ModoTema.OSCURO && !nord
-    SideEffect { TemaActual.oscuro = oscuro; TemaActual.puro = puro; TemaActual.nord = nord }
-    // Sobre la luz de la portada, la hora y la batería van en blanco aunque el tema sea claro.
-    val barrasClaras = oscuro || PortadaRutas.blanca || (arranque && tapa)
-    LaunchedEffect(barrasClaras) { alCambiarTema(barrasClaras) }
+    SideEffect { TemaActual.dia = dia; TemaActual.puro = puro; TemaActual.nord = nord }
+    // La hora y la batería, siempre en blanco.
+    LaunchedEffect(Unit) { alCambiarTema(true) }
     LectorTheme(acento = colorDePaleta(almacen.paleta, oscuro), oscuro = oscuro, puro = puro, nord = nord) {
         @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
         CompositionLocalProvider(

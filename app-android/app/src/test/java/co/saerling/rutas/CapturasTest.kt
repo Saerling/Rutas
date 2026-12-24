@@ -67,11 +67,12 @@ class CapturasTest {
     private fun capturar(nombre: String, oscuro: Boolean = true, nord: Boolean = false, mapa: Boolean = false, portada: Boolean = false, vueltas: Int = 24, contenido: @Composable () -> Unit) {
         preparar()
         ModoPrueba.mapaAbierto = mapa; ModoPrueba.enPagina = !portada
-        TemaActual.oscuro = oscuro; TemaActual.puro = !nord; TemaActual.nord = nord
+        TemaActual.dia = !oscuro; TemaActual.puro = !nord; TemaActual.nord = nord
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            LectorTheme(acento = colorDePaleta(Paletas.porDefecto.nombre, oscuro), oscuro = oscuro, puro = !nord, nord = nord) {
-                Box(Modifier.fillMaxSize().background(LectorColors.Bg)) { contenido() }
+            LectorTheme(acento = colorDePaleta(Paletas.porDefecto.nombre), oscuro = true, puro = !nord, nord = nord) {
+                LuzPaginas.Preparar()
+                Box(Modifier.fillMaxSize().fondoLuz()) { contenido() }
             }
         }
         // Los datos llegan en otro hilo: se espera y luego se dibuja un fotograma, así la captura ve lo último.

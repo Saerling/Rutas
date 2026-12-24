@@ -116,8 +116,10 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
     val densidad = androidx.compose.ui.platform.LocalDensity.current
     val medirFlota = Modifier.onSizeChanged { SobreBarraFlota.alto = with(densidad) { it.height.toDp() } }
 
-    Box(Modifier.fillMaxSize().background(LectorColors.Bg)) {
-        Box(Modifier.fillMaxSize().raizCristal(CristalApp)) {
+    LuzPaginas.Preparar()
+    // Una sola luz quieta detrás de todas las pestañas. Con una página encima (que trae la suya) no se dibuja.
+    Box(Modifier.fillMaxSize().onSizeChanged { LuzPaginas.alto = it.height.toFloat() }) {
+        Box(Modifier.fillMaxSize().raizCristal(CristalApp).fondoLuz { !(tapado && retroceso.value >= 0.999f && GestoAtras.progreso <= 0f) }) {
             FondoVivo(Aspecto.fondo, Modifier.fillMaxSize(), fijo = tapado || pestana == Pestana.Cerca, acento = androidx.compose.material3.MaterialTheme.colorScheme.primary)
             AnimatedContent(
                 targetState = pestana, label = "pestanas",
@@ -133,8 +135,8 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                 transitionSpec = {
                     val derecha = targetState.ordinal >= initialState.ordinal
                     if (Mov.reducido) ContentTransform(fadeIn(tween(120)), fadeOut(tween(100))) else ContentTransform(
-                        slideInHorizontally { if (derecha) it / 8 else -it / 8 } + fadeIn(tween(200)),
-                        slideOutHorizontally { if (derecha) -it / 8 else it / 8 } + fadeOut(tween(200)),
+                        slideInHorizontally { if (derecha) it / 8 else -it / 8 } + fadeIn(tween(170, delayMillis = 50)),
+                        slideOutHorizontally { if (derecha) -it / 8 else it / 8 } + fadeOut(tween(90)),
                     )
                 },
             ) { p ->

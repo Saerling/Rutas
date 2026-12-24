@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -105,7 +107,7 @@ private fun Modifier.centradoEn(y: Dp, desde: Boolean = false) = layout { m, c -
 
 /**
  * La portada: la luz con grano, el signo al centro y un dato con su frase. [avance] (0 a 1) es cuánto ha subido la página:
- * el signo se encoge y sube, y el dato se va. Al abrir la app empieza igual que la pantalla de inicio del sistema (el
+ * el signo se encoge y se va a su esquina, el dato se va y la luz se oscurece hasta la de las páginas. Al abrir la app empieza igual que la pantalla de inicio del sistema (el
  * signo centrado sobre el naranja) y desde ahí se enciende: es la misma pieza, no una animación encima. [abajo]: lo que
  * ocupa el viaje en curso sobre la barra; el dato se acomoda por encima.
  */
@@ -113,7 +115,7 @@ private fun Modifier.centradoEn(y: Dp, desde: Boolean = false) = layout { m, c -
 fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Modifier = Modifier, abajo: Dp = 0.dp) {
     BoxWithConstraints(modifier.fillMaxSize().clearAndSetSemantics { }) {
         val m = remember(maxWidth, maxHeight, abajo) { Medidas(maxWidth, (maxHeight - abajo).coerceAtLeast(240.dp)) }
-        Luz(viva, { 1f - suave(.05f, .8f, ArranqueRevelado.valor) }, Modifier.fillMaxSize())
+        Luz(viva, { 1f - suave(.05f, .8f, ArranqueRevelado.valor) }, Modifier.fillMaxSize(), fuerza = { 1f - suave(.15f, .95f, avance()) })
         // Una sombra del rojo oscuro de la luz detrás del dato y su frase: el blanco se lee aunque pase una mancha clara.
         Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = suave(.4f, 1f, ArranqueRevelado.valor) * (1f - suave(.05f, .5f, avance())) }.drawWithCache {
             val d = 230f * m.u * density; val y0 = m.yCifra.dp.toPx() + 20f * m.u * density - d
@@ -180,11 +182,15 @@ private fun SignoVivo(m: Medidas, avance: () -> Float, llego: Boolean) {
         junto.animateTo(0f, spring(dampingRatio = .62f, stiffness = 190f, visibilityThreshold = .002f))
     }
     val camino = remember { Path() }
+    val barra = WindowInsets.statusBars
     Canvas(Modifier.fillMaxSize()) {
         val v = ArranqueRevelado.valor; val h = avance().coerceIn(0f, 1f)
-        val yFin = m.ySigno.dp.toPx() * (1f - .34f * h)
-        val r = mezcla(RadioApertura.toPx(), m.radio.dp.toPx() * mezcla(1f, .6f, h), v)
-        signo(Offset(size.width / 2f, mezcla(size.height / 2f, yFin, v)), r, junto = junto.value, ojos = ojos.value, aplasta = golpe.value, camino = camino)
+        // Al subir la página se encoge y viaja a la esquina, donde queda el signo pequeño (SignoArriba).
+        val e = suave(.1f, .9f, h); val fuera = suave(.86f, 1f, h)
+        if (fuera >= 1f) return@Canvas
+        val yFin = mezcla(m.ySigno.dp.toPx(), barra.getTop(this).toFloat() + 32.dp.toPx(), e)
+        val r = mezcla(RadioApertura.toPx(), mezcla(m.radio.dp.toPx(), 10.2.dp.toPx(), e), v)
+        signo(Offset(mezcla(size.width / 2f, 36.dp.toPx(), e), mezcla(size.height / 2f, yFin, v)), r, Color.White.copy(alpha = 1f - fuera), junto = junto.value, ojos = ojos.value, aplasta = golpe.value, camino = camino)
     }
 }
 

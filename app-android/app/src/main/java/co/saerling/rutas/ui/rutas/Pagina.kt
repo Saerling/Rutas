@@ -100,12 +100,17 @@ fun TituloPlegado(titulo: String, visible: Boolean, modifier: Modifier = Modifie
     }
 }
 
-/** Velo del color del fondo bajo la barra de estado: lo que se desliza no se monta con la hora ni la batería. */
+/** Bajo la barra de estado, lo que se desliza se deshace en la luz: no se monta con la hora ni la batería. */
 @Composable
 fun VeloEstado(visible: Boolean, modifier: Modifier = Modifier, extra: Dp = 14.dp) {
     val alfa = androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f, tween(180), label = "velo")
-    val fondo = LectorColors.Bg
-    Box(modifier.fillMaxWidth().graphicsLayer { alpha = alfa.value }.background(Brush.verticalGradient(listOf(fondo, fondo.copy(alpha = 0.9f), fondo.copy(alpha = 0f)))).statusBarsPadding().height(extra))
+    Box(
+        modifier.fillMaxWidth().graphicsLayer { alpha = alfa.value; compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawBehind {
+            if (alfa.value <= 0f) return@drawBehind
+            with(LuzPaginas) { dibujar(alto) }
+            drawRect(Brush.verticalGradient(0f to Color.Black, .5f to Color.Black.copy(alpha = .9f), 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }.statusBarsPadding().height(extra),
+    )
 }
 
 /**
@@ -135,10 +140,9 @@ fun rememberEstadoPagina(conPortada: Boolean = false): EstadoPagina {
 }
 
 private const val HUECO_MAPA = "hueco-mapa"
-/** Lo que asoma de la página al pie de la portada, y cuánto de su degradado queda por encima del borde al bajar a ella. */
+/** Cuánto se acerca la página al pie de la portada, y cuánto de su comienzo queda por encima del borde al bajar a ella. */
 private val AsomaPagina = 40.dp
 private val PasaBorde = 30.dp
-private val DegradadoPagina = 118.dp
 private val AltoTarjetaMapa = 232.dp
 private val RadioTarjeta = 20.dp
 
@@ -190,7 +194,8 @@ fun MapaConPagina(
     BackHandler(grande && (onBack != null || !TapaMapa.activa)) { estado.mapaGrande = false }
     val desplazado by remember(lista, ini) { derivedStateOf { val i = lista.firstVisibleItemIndex - ini; i > 1 || (i == 1 && lista.firstVisibleItemScrollOffset > 40) || (i == 0 && lista.firstVisibleItemScrollOffset > 160) } }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(LectorColors.Bg)) {
+    // Una página que se abre encima lleva su luz (así tapa lo de abajo); la pestaña va sobre la de RutasApp.
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (onBack != null) Modifier.fondoLuz() else Modifier)) {
         val anchoPx = constraints.maxWidth
         val altoPx = constraints.maxHeight
         val margenPx = with(densidad) { Margen.roundToPx() }
@@ -218,16 +223,7 @@ fun MapaConPagina(
             SideEffect { PortadaRutas.sobreLuz = fijarLuz; PortadaRutas.dato = portada.copy(alTocar = null) }
             DisposableEffect(Unit) { onDispose { PortadaRutas.sobreLuz = false } }
             val viva by remember(avance) { derivedStateOf { avance.value < .6f && !TapaMapa.activa } }
-            // Con la página ya encima de toda la pantalla, la portada no se dibuja.
-            val cubierta = remember(lista, densidad) { derivedStateOf { lista.firstVisibleItemIndex > 1 || (lista.firstVisibleItemIndex == 1 && lista.firstVisibleItemScrollOffset > with(densidad) { DegradadoPagina.toPx() }) } }
-            Portada(portada, { avance.value }, viva && !grande, Modifier.graphicsLayer { alpha = if (cubierta.value) 0f else 1f }, abajo = SobreBarraFlota.alto)
-            val fondo = LectorColors.Bg
-            // Mientras se enciende no asoma nada: el primer cuadro es igual a la pantalla de inicio del sistema.
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (avance.value > 0f) 1f else ((ArranqueRevelado.valor - .55f) / .45f).coerceIn(0f, 1f) }.drawBehind {
-                val y = when (lista.firstVisibleItemIndex) { 0 -> (altoPortadaPx - lista.firstVisibleItemScrollOffset).toFloat(); 1 -> -lista.firstVisibleItemScrollOffset.toFloat(); else -> -size.height }
-                val d = DegradadoPagina.toPx()
-                if (y + d <= 0f) drawRect(fondo) else if (y < size.height) drawRect(Brush.verticalGradient(listOf(fondo.copy(alpha = 0f), fondo), y, y + d))
-            })
+            Portada(portada, { avance.value }, viva && !grande, Modifier.graphicsLayer { alpha = if (avance.value >= 1f) 0f else 1f }, abajo = SobreBarraFlota.alto)
             Encaje(estado, altoPortadaPx, with(densidad) { PasaBorde.toPx() })
         }
 
