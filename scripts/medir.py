@@ -93,6 +93,19 @@ def tramo(nombre, uid, segundos=SEG):
             "red_kb_min": round((r1 - r0) / 1024 * por_min, 1), "cuadros_min": round(f * por_min) if f is not None else None, "memoria": memoria()}
 
 
+def fotos():
+    """La página y el mapa de noche, de día y en Nord (el tema se cambia en las preferencias de la app)."""
+    prefs = f"/data/data/{PKG}/shared_prefs/rutas.xml"
+    for tema, corto in (("PURO", "noche"), ("CLARO", "dia"), ("NORD", "nord")):
+        sh(f"am force-stop {PKG}"); time.sleep(1)
+        sh(f"[ -f {prefs} ] || (mkdir -p /data/data/{PKG}/shared_prefs; echo '<map></map>' > {prefs})")
+        sh(f"sed -i -e 's#<string name=\"modo_tema\">[^<]*</string>##' -e 's#<map */>#<map></map>#' -e 's#</map>#<string name=\"modo_tema\">{tema}</string></map>#' {prefs}; chown $(stat -c %u:%g /data/data/{PKG}) {prefs}; chmod 660 {prefs}")
+        sh(f"am start -n {PKG}/.MainActivity"); time.sleep(14)
+        tocar("Bajar a la página", intentos=2); time.sleep(6); foto(f"9-{corto}-cerca")
+        if tocar("Ver en el mapa", intentos=1):
+            time.sleep(8); foto(f"9-{corto}-mapa"); sh("input keyevent 4"); time.sleep(2)
+
+
 m = {"apk_mb": round(os.path.getsize(apk) / 1e6, 2)}
 adb("root"); time.sleep(3); adb("wait-for-device")
 adb("uninstall", PKG)
@@ -103,6 +116,10 @@ for perm in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIO
 adb("emu", "geo", "fix", "-74.0790", "4.6370")
 uid = re.search(r"userId=(\d+)|uid[=:](\d+)", sh(f"dumpsys package {PKG}"))
 uid = next(x for x in uid.groups() if x)
+
+if os.environ.get("SOLO_FOTOS") == "si":
+    sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(12)
+    fotos(); sys.exit()
 
 # Arranque en frío: mediana de 7, después de una primera vez que no cuenta.
 sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(12)
@@ -173,13 +190,4 @@ with open(f"{salida}/medidas.json", "w") as f:
     json.dump(m, f, ensure_ascii=False, indent=1)
 # Al final y solo de la versión nueva: si el emulador se cae aquí, las medidas ya están guardadas.
 if os.path.basename(salida.rstrip("/")) == "despues":
-    # Fotos del mapa y la página de día y en Nord (el tema se cambia en sus preferencias).
-    prefs = f"/data/data/{PKG}/shared_prefs/rutas.xml"
-    for tema, corto in (("CLARO", "dia"), ("NORD", "nord")):
-        sh(f"am force-stop {PKG}"); time.sleep(1)
-        sh(f"[ -f {prefs} ] || (mkdir -p /data/data/{PKG}/shared_prefs; echo '<map></map>' > {prefs})")
-        sh(f"sed -i -e 's#<string name=\"modo_tema\">[^<]*</string>##' -e 's#<map */>#<map></map>#' -e 's#</map>#<string name=\"modo_tema\">{tema}</string></map>#' {prefs}; chown $(stat -c %u:%g /data/data/{PKG}) {prefs}; chmod 660 {prefs}")
-        sh(f"am start -n {PKG}/.MainActivity"); time.sleep(14)
-        tocar("Bajar a la página", intentos=2); time.sleep(6); foto(f"9-{corto}-cerca")
-        if tocar("Ver en el mapa", intentos=1):
-            time.sleep(8); foto(f"9-{corto}-mapa"); sh("input keyevent 4"); time.sleep(2)
+    fotos()
