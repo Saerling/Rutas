@@ -131,7 +131,12 @@ fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Mod
         }
         val sube = Modifier.graphicsLayer { val h = avance().coerceIn(0f, 1f); alpha = 1f - suave(.05f, .5f, h); translationY = -h * 40.dp.toPx() }
         Box(sube.fillMaxSize()) {
-            Cifra(dato.cifra, (80f * m.u).dp, (m.ancho.value - 56f * m.u).dp, { entrada.value }, Modifier.centradoEn(m.yCifra.dp))
+            // Los minutos ruedan cifra a cifra; de un saludo a los minutos se funde entero (si no, se veía un pedazo de la palabra).
+            AnimatedContent(
+                dato.cifra, Modifier.centradoEn(m.yCifra.dp), label = "dato", contentAlignment = Alignment.Center,
+                contentKey = { if (it.endsWith(" min")) "min" else it },
+                transitionSpec = { fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) },
+            ) { c -> Cifra(c, (80f * m.u).dp, (m.ancho.value - 56f * m.u).dp, { entrada.value }, Modifier) }
             // La frase crece con la letra grande del teléfono (hasta un 30 %); la cifra ya es enorme.
             val tam = with(LocalDensity.current) { ((19f * m.u).coerceAtLeast(16f) * fontScale.coerceIn(1f, 1.3f)).dp.toSp() }
             AnimatedContent(
