@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -37,7 +38,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -97,10 +98,10 @@ private class Medidas(val ancho: Dp, val alto: Dp) {
 private fun suave(a: Float, b: Float, x: Float): Float { val t = ((x - a) / (b - a)).coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
 private fun mezcla(a: Float, b: Float, f: Float) = a + (b - a) * f
 
-/** Centra en horizontal y pone el medio de la pieza a [y] del borde de arriba. */
-private fun Modifier.centradoEn(y: Dp) = layout { m, c ->
+/** Centra en horizontal y pone el medio de la pieza a [y] del borde de arriba (o su comienzo, con [desde]: así solo crece hacia abajo). */
+private fun Modifier.centradoEn(y: Dp, desde: Boolean = false) = layout { m, c ->
     val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
-    layout(c.maxWidth, c.maxHeight) { p.place((c.maxWidth - p.width) / 2, y.roundToPx() - p.height / 2) }
+    layout(c.maxWidth, c.maxHeight) { p.place((c.maxWidth - p.width) / 2, y.roundToPx() - if (desde) 0 else p.height / 2) }
 }
 
 /**
@@ -112,14 +113,14 @@ private fun Modifier.centradoEn(y: Dp) = layout { m, c ->
 @Composable
 fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Modifier = Modifier, abajo: Dp = 0.dp) {
     BoxWithConstraints(modifier.fillMaxSize().clearAndSetSemantics { }) {
-        val m = remember(maxWidth, maxHeight, abajo) { Medidas(maxWidth, maxHeight - abajo) }
+        val m = remember(maxWidth, maxHeight, abajo) { Medidas(maxWidth, (maxHeight - abajo).coerceAtLeast(240.dp)) }
         Luz(viva, { 1f - suave(.05f, .8f, ArranqueRevelado.valor) }, Modifier.fillMaxSize())
         // Una sombra del rojo oscuro de la luz detrás del dato y su frase: el blanco se lee aunque pase una mancha clara.
-        Box(Modifier.fillMaxSize().drawBehind {
+        Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = suave(.4f, 1f, ArranqueRevelado.valor) * (1f - suave(.05f, .5f, avance())) }.drawWithCache {
             val d = 230f * m.u * density; val y0 = m.yCifra.dp.toPx() + 20f * m.u * density - d
-            val a = .24f * suave(.4f, 1f, ArranqueRevelado.valor) * (1f - suave(.05f, .5f, avance()))
             // Paradas de una curva suave: no se le ve el borde.
-            if (a > 0f) drawRect(Brush.verticalGradient(List(17) { i -> Sombra.copy(alpha = a * suave(0f, .8f, 1f - kotlin.math.abs(i - 8) / 8f)) }, y0, y0 + d * 2f), Offset(0f, y0), Size(size.width, d * 2f))
+            val sombra = Brush.verticalGradient(List(17) { i -> Sombra.copy(alpha = .24f * suave(0f, .8f, 1f - kotlin.math.abs(i - 8) / 8f)) }, y0, y0 + d * 2f)
+            onDrawBehind { drawRect(sombra, Offset(0f, y0), Size(size.width, d * 2f)) }
         })
         SignoVivo(m, avance, dato.llego)
         // Las letras suben una por una cuando la luz ya se ve.
@@ -134,7 +135,7 @@ fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Mod
             // La frase crece con la letra grande del teléfono (hasta un 30 %); la cifra ya es enorme.
             val tam = with(LocalDensity.current) { ((19f * m.u).coerceAtLeast(16f) * fontScale.coerceIn(1f, 1.3f)).dp.toSp() }
             AnimatedContent(
-                dato.frase, Modifier.centradoEn(m.yFrase.dp).graphicsLayer { alpha = suave(.35f, .75f, entrada.value) }, label = "frase",
+                dato.frase, Modifier.centradoEn(with(LocalDensity.current) { m.yFrase.dp - tam.toDp() * .6f }, desde = true).graphicsLayer { alpha = suave(.35f, .75f, entrada.value) }, label = "frase",
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) using SizeTransform(clip = false) },
             ) { f ->
                 Text(f, style = LectorType.Serif.copy(fontSize = tam, lineHeight = tam * 1.2f, textAlign = TextAlign.Center), color = Color.White, maxLines = 2,
@@ -223,12 +224,12 @@ private fun Cifra(texto: String, tam: Dp, anchoMax: Dp, t: () -> Float, modifier
  */
 @Composable
 fun ToquesPortada(dato: DatoPortada, ancho: Dp, altoPantalla: Dp, alto: Dp, avance: () -> Float, bajar: () -> Unit, sobreBarra: Dp, abajo: Dp) {
-    val m = remember(ancho, altoPantalla, abajo) { Medidas(ancho, altoPantalla - abajo) }
+    val m = remember(ancho, altoPantalla, abajo) { Medidas(ancho, (altoPantalla - abajo).coerceAtLeast(240.dp)) }
     Box(Modifier.width(ancho).height(alto)) {
         val lado = (m.radio * 2f).dp
         Box(Modifier.offset((ancho - lado) / 2, m.ySigno.dp - lado / 2).size(lado).pointerInput(Unit) { detectTapGestures { Tacto.tic(); PortadaRutas.toques++ } })
         val y0 = m.yCifra - 50f * m.u
-        val y1 = m.yFrase + 30f * m.u
+        val y1 = m.yFrase + 44f * m.u
         Box(
             Modifier.offset(y = y0.dp).align(Alignment.TopCenter).size((m.ancho.value - 56f * m.u).dp, (y1 - y0).dp)
                 .semantics(mergeDescendants = true) { contentDescription = "${dato.cifra}, ${dato.frase}"; heading(); if (dato.alTocar != null) role = Role.Button }

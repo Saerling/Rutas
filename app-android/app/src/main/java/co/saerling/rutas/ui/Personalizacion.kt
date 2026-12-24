@@ -260,7 +260,9 @@ private fun ContenidoSeccion(s: SeccionP, almacen: Almacen, onBibliotecaFx: () -
                 }
             }
             Spacer(Modifier.height(11.dp))
-            BotonExpresivo("Ver animación", Icons.Rounded.Refresh, { ArranqueRevelado.repetir++ }, estilo = EstiloBoton.TONAL)
+            BotonExpresivo("Ver animación", Icons.Rounded.Refresh, {
+                if (MovimientoReducido.activo) Avisos.mostrar("Tienes las animaciones apagadas") else if (Aspecto.arranque == AnimArranque.NINGUNA) Avisos.mostrar("Con «Ninguna» la app abre directo") else ArranqueRevelado.repetir++
+            }, estilo = EstiloBoton.TONAL)
         }
         SeccionP.RESPUESTA -> Column {
             TarjetaEfecto("Luz al tocar", Aspecto.luzTactil, { Aspecto.elegirLuz(it) }, preview = { LuzPrevia() }) {

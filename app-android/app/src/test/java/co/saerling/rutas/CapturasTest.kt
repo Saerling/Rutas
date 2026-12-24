@@ -84,7 +84,7 @@ class CapturasTest {
     @Test fun cerca() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("01-cerca") { RutasApp(almacen) } }
     // La portada: con el próximo bus, cuando llega, sin ubicación y cómo se enciende desde la pantalla de inicio.
     @Test fun portada() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("30-portada", oscuro = false, portada = true) { RutasApp(almacen) } }
-    @Test fun portadaLlego() = capturar("31-portada-llego", oscuro = false, vueltas = 8) { Portada(DatoPortada("Ya llegó", "B16, Universidad Nacional", llego = true), { 0f }, viva = true) }
+    @Test fun portadaLlego() = capturar("31-portada-llego", oscuro = false, vueltas = 8) { Portada(DatoPortada("Ya llegó", "K635, Av. Boyacá con Calle 26 frente al Centro Comercial, según horario", llego = true), { 0f }, viva = true) }
     @Test fun portadaSube() = capturar("32-portada-sube", oscuro = false) { Portada(DatoPortada("Sin conexión", "toca para volver a intentar"), { .3f }, viva = true) }
     @Config(qualifiers = "w891dp-h411dp-xhdpi") @Test fun portadaAcostada() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("33-portada-acostada", oscuro = false, portada = true) { RutasApp(almacen) } }
     @Test fun apertura() = try { ArranqueRevelado.valor = 0f; capturar("34-apertura-0", oscuro = false, portada = true) { RutasApp(almacen) } } finally { ArranqueRevelado.valor = 1f }

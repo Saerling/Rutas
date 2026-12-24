@@ -232,7 +232,7 @@ fun MapaConPagina(
                 val y1 = (y + d).coerceAtLeast(0f)
                 if (y1 < size.height) drawRect(fondo, Offset(0f, y1), Size(size.width, size.height - y1))
             })
-            Encaje(lista, altoPortadaPx, with(densidad) { PasaBorde.toPx() })
+            Encaje(estado, altoPortadaPx, with(densidad) { PasaBorde.toPx() })
         }
 
         // Sin el estirón del final de la lista: la tarjeta del mapa va por encima de ella y se separarían.
@@ -342,7 +342,8 @@ private suspend fun LazyListState.irAPortada() {
  * medias. También atiende lo que piden el signo de arriba y la pestaña Cerca.
  */
 @Composable
-private fun Encaje(lista: LazyListState, altoPortada: Int, pasa: Float) {
+private fun Encaje(estado: EstadoPagina, altoPortada: Int, pasa: Float) {
+    val lista = estado.lista
     LaunchedEffect(lista, altoPortada) {
         var enPortada = lista.firstVisibleItemIndex == 0 && lista.firstVisibleItemScrollOffset < altoPortada / 2
         snapshotFlow { lista.isScrollInProgress }.collect { mueve ->
@@ -369,6 +370,8 @@ private fun Encaje(lista: LazyListState, altoPortada: Int, pasa: Float) {
     LaunchedEffect(pedido) {
         if (pedido == null) return@LaunchedEffect
         val enPortada = lista.firstVisibleItemIndex == 0 && lista.firstVisibleItemScrollOffset < altoPortada / 2
+        // Con el mapa abierto, tocar Cerca lo cierra y deja la página donde estaba.
+        if (estado.mapaGrande && pedido == PortadaRutas.Pedido.ALTERNAR) { estado.mapaGrande = false; PortadaRutas.pedido = null; return@LaunchedEffect }
         try { if (pedido == PortadaRutas.Pedido.ALTERNAR && enPortada) lista.irAPagina(altoPortada, pasa) else lista.irAPortada() } finally { if (PortadaRutas.pedido == pedido) PortadaRutas.pedido = null }
     }
 }
