@@ -58,7 +58,7 @@ class CapturasTest {
                 ruta.startsWith("/api/vehicles") -> dato("vehicles")
                 ruta.startsWith("/api/traffic") -> dato("traffic")
                 ruta.startsWith("/api/news") -> dato("news")
-                ruta.startsWith("/api/incidents") -> "{\"source\":null,\"incidents\":[]}"
+                ruta.startsWith("/api/incidents") -> """{"source":"prueba","incidents":[{"id":"1","kind":"cierre","title":"Obra en la vía","from":"AC 26","lat":4.63,"lon":-74.08},{"id":"2","kind":"accidente","from":"KR 30","lat":4.64,"lon":-74.09},{"id":"3","kind":"trancon","magnitude":3,"from":"AC 80","delay":420,"lat":4.65,"lon":-74.07},{"id":"4","kind":"obra","from":"CL 13","lat":4.62,"lon":-74.1}]}"""
                 else -> "[]"
             }
         }
@@ -174,6 +174,16 @@ class CapturasTest {
     @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun viajeDia() { val p = plan(); capturar("40-viaje-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Viaje(p.itineraries.first())) } }
     @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun viajeNord() { val p = plan(); capturar("41-viaje-nord", nord = true) { RutasApp(almacen, capaInicial = Capa.Viaje(p.itineraries.first())) } }
     @Config(qualifiers = "w411dp-h2400dp-xhdpi") @Test fun viasDia() = capturar("42-vias-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Vias) }
+    /** El viaje guiado: se pone el estado por dentro, porque la guía de verdad necesita el GPS. */
+    private fun guiado(nombre: String, nord: Boolean, guia: (co.saerling.rutas.data.Itinerary) -> co.saerling.rutas.data.Guia) {
+        val g = co.saerling.rutas.data.GuiaViaje; val v = plan().itineraries.first()
+        @Suppress("UNCHECKED_CAST") fun poner(campo: String, valor: Any?) = g.javaClass.getDeclaredField("$campo\$delegate").run { isAccessible = true; (get(g) as androidx.compose.runtime.MutableState<Any?>).value = valor }
+        poner("viaje", v); poner("guia", guia(v))
+        try { capturar(nombre, oscuro = false, nord = nord) { RutasApp(almacen, capaInicial = Capa.Viaje(v)) } } finally { poner("viaje", null); poner("guia", co.saerling.rutas.data.Guia.Esperando) }
+    }
+    @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun guiaEsperando() = guiado("48-guia-esperando", false) { co.saerling.rutas.data.Guia.Esperando }
+    @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun guiaEnBus() = guiado("49-guia-bus", false) { v -> co.saerling.rutas.data.Guia.EnBus(v.legs.indexOfFirst { l -> l.mode == "transit" }, 2, 6, false, 3, false) }
+    @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun guiaEnBusNord() = guiado("50-guia-bus-nord", true) { v -> co.saerling.rutas.data.Guia.EnBus(v.legs.indexOfFirst { l -> l.mode == "transit" }, 2, 6, false, 3, false) }
     @Test fun tarjetaDia() = capturar("43-tarjeta-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Tarjeta) }
     @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun ajustesDia() = capturar("44-ajustes-dia", oscuro = false) { RutasApp(almacen, Pestana.Ajustes) }
     @Test fun bibliotecaDia() = capturar("45-biblioteca-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.BibliotecaFx) }
