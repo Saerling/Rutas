@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
@@ -63,9 +64,9 @@ class CapturasTest {
         }
     }
 
-    private fun capturar(nombre: String, oscuro: Boolean = true, nord: Boolean = false, mapa: Boolean = false, contenido: @Composable () -> Unit) {
+    private fun capturar(nombre: String, oscuro: Boolean = true, nord: Boolean = false, mapa: Boolean = false, portada: Boolean = false, contenido: @Composable () -> Unit) {
         preparar()
-        ModoPrueba.mapaAbierto = mapa
+        ModoPrueba.mapaAbierto = mapa; ModoPrueba.enPagina = !portada
         TemaActual.oscuro = oscuro; TemaActual.puro = !nord; TemaActual.nord = nord
         rule.mainClock.autoAdvance = false
         rule.setContent {
@@ -81,6 +82,40 @@ class CapturasTest {
     private val almacen get() = Almacen.obtener(RuntimeEnvironment.getApplication())
 
     @Test fun cerca() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("01-cerca") { RutasApp(almacen) } }
+    // La portada: con el próximo bus, cuando llega, sin ubicación y cómo se enciende desde la pantalla de inicio.
+    @Test fun portada() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("30-portada", oscuro = false, portada = true) { RutasApp(almacen) } }
+    @Test fun portadaLlego() = capturar("31-portada-llego", oscuro = false) { Portada(DatoPortada("Ya llegó", "B16, Universidad Nacional", llego = true), { 0f }, viva = true) }
+    @Test fun portadaSube() = capturar("32-portada-sube", oscuro = false) { Portada(DatoPortada("Sin conexión", "toca para volver a intentar"), { .3f }, viva = true) }
+    @Config(qualifiers = "w891dp-h411dp-xhdpi") @Test fun portadaAcostada() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("33-portada-acostada", oscuro = false, portada = true) { RutasApp(almacen) } }
+    @Test fun apertura() = try { ArranqueRevelado.valor = 0f; capturar("34-apertura-0", oscuro = false, portada = true) { RutasApp(almacen) } } finally { ArranqueRevelado.valor = 1f }
+    @Test fun aperturaMedia() = try { ArranqueRevelado.valor = .5f; capturar("35-apertura-1", oscuro = false, portada = true) { RutasApp(almacen) } } finally { ArranqueRevelado.valor = 1f }
+    /** El ícono en las formas de los lanzadores, el temático de un color, el de notificación, el de antes de Android 8 y los atajos. */
+    @Config(qualifiers = "w411dp-h420dp-xxhdpi") @Test fun iconos() = capturar("36-iconos", oscuro = false) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val d = density
+            drawContext.canvas.nativeCanvas.let { lienzo ->
+                fun adaptable(id: Int, x: Float, y: Float, lado: Float, radio: Float, mono: Boolean = false) {
+                    val a = ctx.getDrawable(id) as android.graphics.drawable.AdaptiveIconDrawable
+                    lienzo.save()
+                    lienzo.clipPath(android.graphics.Path().apply { addRoundRect(x * d, y * d, (x + lado) * d, (y + lado) * d, radio * d, radio * d, android.graphics.Path.Direction.CW) })
+                    val m = lado / 4f
+                    val r = android.graphics.Rect(((x - m) * d).toInt(), ((y - m) * d).toInt(), ((x + lado + m) * d).toInt(), ((y + lado + m) * d).toInt())
+                    if (mono) { lienzo.drawColor(0xFFDDE3F0.toInt()); a.monochrome!!.mutate().apply { setTint(0xFF2A3A5E.toInt()); bounds = r; draw(lienzo) } }
+                    else { a.background.apply { bounds = r; draw(lienzo) }; a.foreground.apply { bounds = r; draw(lienzo) } }
+                    lienzo.restore()
+                }
+                adaptable(R.mipmap.ic_launcher, 20f, 50f, 110f, 55f)
+                adaptable(R.mipmap.ic_launcher, 150f, 50f, 110f, 30f)
+                adaptable(R.mipmap.ic_launcher, 280f, 50f, 110f, 55f, mono = true)
+                listOf(R.drawable.ic_atajo_tullave, R.drawable.ic_atajo_casa, R.drawable.ic_atajo_trabajo, R.drawable.ic_atajo_novedades).forEachIndexed { i, id -> adaptable(id, 20f + i * 66f, 190f, 52f, 26f) }
+                val noti = ctx.getDrawable(R.drawable.ic_noti)!!.mutate().apply { setTint(0xFF17150F.toInt()) }
+                listOf(18f, 24f, 48f).forEachIndexed { i, t -> noti.setBounds(((20f + i * 50f) * d).toInt(), (270f * d).toInt(), ((20f + i * 50f + t) * d).toInt(), ((270f + t) * d).toInt()); noti.draw(lienzo) }
+                val viejo = android.graphics.BitmapFactory.decodeResource(ctx.resources, R.mipmap.ic_launcher)
+                if (viejo != null) lienzo.drawBitmap(viejo, null, android.graphics.RectF(200f * d, 260f * d, 272f * d, 332f * d), null)
+            }
+        }
+    }
     @Test fun ir() {
         Planeador.hasta = co.saerling.rutas.data.Place("x", "Universidad Nacional", "Teusaquillo", "stop", 4.638, -74.084)
         Planeador.desde = co.saerling.rutas.data.Place("y", "Calle 57", "Chapinero", "stop", 4.649, -74.063)

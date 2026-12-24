@@ -1,0 +1,6 @@
+<!-- El signo de Rutas. Lo escribe design/iconos.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M3.09,11.9 L5.73,11.9 L14.54,3.09 L20.91,3.09" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M3.09,16.4 L7.6,16.4 L16.4,7.6 L20.91,7.6" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M3.09,20.91 L9.46,20.91 L18.27,12.1 L20.91,12.1" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+</vector>

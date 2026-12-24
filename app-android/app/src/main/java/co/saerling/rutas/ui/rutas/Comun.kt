@@ -78,7 +78,7 @@ fun PaginaPestana(
     Box(Modifier.fillMaxSize().background(LectorColors.Bg)) {
         LazyColumn(state = estado, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = FinLista)) {
             item("titulo") {
-                Column(Modifier.statusBarsPadding().padding(horizontal = Margen).padding(top = if (atras != null) 72.dp else 24.dp, bottom = 12.dp)) {
+                Column(Modifier.statusBarsPadding().padding(horizontal = Margen).padding(top = 72.dp, bottom = 12.dp)) {
                     Text(titulo, style = LectorType.Display, color = LectorColors.Text)
                     if (subtitulo != null) Text(subtitulo, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 2.dp))
                 }
@@ -89,9 +89,9 @@ fun PaginaPestana(
         // Al deslizar, el título se pliega en una píldora de cristal mate arriba; la esfera de volver nunca se va.
         VeloEstado(desplazado, extra = 64.dp)
         Row(Modifier.statusBarsPadding().padding(horizontal = BordeFlotante).padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (atras != null) Esfera(Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", atras)
+            if (atras != null) Esfera(Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", atras) else SignoArriba()
             Box(Modifier.weight(1f).padding(horizontal = 8.dp), Alignment.Center) { TituloPlegado(titulo, desplazado) }
-            if (atras != null) Spacer(Modifier.width(48.dp))
+            Spacer(Modifier.width(48.dp))
         }
     }
 }

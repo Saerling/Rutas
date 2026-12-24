@@ -82,9 +82,7 @@ fun HojaActualizacion(
     key(vuelta) {
         PopupSheet(onClosed = { if (descargando) vuelta++ else onDismiss() }) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Box(Modifier.size(60.dp).clip(SuaveShape(16.dp)).background(MenuRowSurface), Alignment.Center) {
-                    LogoApp(Modifier.size(44.dp), conFondo = false)
-                }
+                LogoApp(lado = 60.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(titulo, style = EstiloTitulo, color = MenuContent, maxLines = 2)

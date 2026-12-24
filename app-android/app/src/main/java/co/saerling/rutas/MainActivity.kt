@@ -49,13 +49,15 @@ class MainActivity : ComponentActivity() {
         co.saerling.rutas.ui.rutas.UltimoSaldo.iniciar(applicationContext)
         arrancarEnFondo()
         almacen = Almacen.obtener(applicationContext)
-        aplicarBarras(oscuro = almacen.modoTema != ModoTema.CLARO)
+        aplicarBarras(oscuro = true)
         if (savedInstanceState == null) { NuevaVersion.alArrancar(applicationContext); co.saerling.rutas.ui.rutas.Atajo.pedir(intent) }
         MovimientoApp.iniciar(applicationContext)
         MovimientoReducido.actualizar()
         @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
         val recompositor = window.decorView.createLifecycleAwareWindowRecomposer(MovimientoApp.escala, lifecycle)
         setContent(parent = recompositor) { App(almacen) { aplicarBarras(it) } }
+        // El naranja de la pantalla de inicio ya no hace falta detrás: el fondo de la ventana es el del tema.
+        window.decorView.postDelayed({ window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(co.saerling.rutas.ui.LectorColors.Bg.let { c -> Color.rgb((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()) })) }, 2_000)
     }
 
     override fun onStart() { super.onStart(); co.saerling.rutas.data.Visible.en.value = true }
@@ -104,13 +106,19 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App(almacen: Almacen, alCambiarTema: (Boolean) -> Unit) {
     var arranque by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(ArranqueRevelado.repetir) { if (ArranqueRevelado.repetir > 0) { ArranqueRevelado.valor = 0f; arranque = true } }
+    // La portada de Cerca se enciende sola; con un atajo del ícono, o al repetirla, la apertura va encima de lo que haya.
+    var tapa by remember { mutableStateOf(co.saerling.rutas.ui.rutas.Atajo.pedido != null) }
+    remember { if (arranque && !MovimientoReducido.activo && Aspecto.arranque != AnimArranque.NINGUNA) ArranqueRevelado.valor = 0f; if (arranque) PortadaRutas.sobreLuz = !tapa; Unit }
+    val vez = remember { ArranqueRevelado.repetir }
+    LaunchedEffect(ArranqueRevelado.repetir) { if (ArranqueRevelado.repetir > vez) { ArranqueRevelado.valor = 0f; tapa = true; arranque = true } }
     val sistemaOscuro = isSystemInDarkTheme()
     val oscuro = when (almacen.modoTema) { ModoTema.SISTEMA -> sistemaOscuro; ModoTema.CLARO -> false; else -> true }
     val nord = almacen.modoTema == ModoTema.NORD
     val puro = almacen.modoTema != ModoTema.OSCURO && !nord
     SideEffect { TemaActual.oscuro = oscuro; TemaActual.puro = puro; TemaActual.nord = nord }
-    LaunchedEffect(oscuro) { alCambiarTema(oscuro) }
+    // Sobre la luz de la portada, la hora y la batería van en blanco aunque el tema sea claro.
+    val barrasClaras = oscuro || PortadaRutas.sobreLuz || (arranque && tapa)
+    LaunchedEffect(barrasClaras) { alCambiarTema(barrasClaras) }
     LectorTheme(acento = colorDePaleta(almacen.paleta, oscuro), oscuro = oscuro, puro = puro, nord = nord) {
         @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
         CompositionLocalProvider(
@@ -119,7 +127,6 @@ fun App(almacen: Almacen, alCambiarTema: (Boolean) -> Unit) {
         ) {
             Box(Modifier.fillMaxSize().background(LectorColors.Bg)) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
-                    if (arranque) { val e = 1.08f - 0.08f * ArranqueRevelado.valor; scaleX = e; scaleY = e }
                     val alejar = Hojas.presencia
                     if (alejar > 0f) {
                         val e = 1f - co.saerling.rutas.ui.mochy.sheet.BackdropRecede * alejar
@@ -129,7 +136,7 @@ fun App(almacen: Almacen, alCambiarTema: (Boolean) -> Unit) {
                     }
                 }) { RutasApp(almacen) }
                 co.saerling.rutas.ui.mochy.sheet.PopupSheetBackdrop()
-                if (arranque) ArranqueOverlay { arranque = false }
+                if (arranque) key(ArranqueRevelado.repetir) { ArranqueOverlay(tapa) { arranque = false; tapa = false } }
                 DialogoActualizacion()
             }
         }

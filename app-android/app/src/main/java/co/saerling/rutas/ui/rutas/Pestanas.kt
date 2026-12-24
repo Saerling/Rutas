@@ -70,6 +70,9 @@ private suspend fun esperarSinTapa() {
     if (TapaMapa.activa) androidx.compose.runtime.snapshotFlow { TapaMapa.activa }.first { !it }
 }
 
+/** Lo mismo con la portada delante, para lo que solo se ve en la página. */
+private suspend fun esperarSinPortada() { if (PortadaRutas.sobreLuz) androidx.compose.runtime.snapshotFlow { PortadaRutas.sobreLuz }.first { !it } }
+
 /** Una posición redondeada a una cuadrícula de ~15 m: Cerca no se recompone con cada lectura del GPS. */
 private fun aCuadricula(p: Pair<Double, Double>): Pair<Double, Double> {
     val paso = 0.000135
@@ -131,7 +134,8 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     LaunchedEffect(claveBuses, CapasMapa.buses || CapasMapa.trafico) {
         val c = centroBuses ?: return@LaunchedEffect
         if (!CapasMapa.buses && !CapasMapa.trafico) { vivos = null; return@LaunchedEffect }
-        while (true) { esperarSinTapa(); runCatching { Api.vehiculos(c.first, c.second, 1800) }.onSuccess { n ->
+        // Con la portada delante no se ven los buses del mapa: basta la primera lectura.
+        while (true) { esperarSinTapa(); if (vivos != null) esperarSinPortada(); runCatching { Api.vehiculos(c.first, c.second, 1800) }.onSuccess { n ->
             // Una instancia nueva del servidor aún no ha medido velocidades: se conserva la última medición.
             val previo = vivos
             vivos = if (n.traffic.level == null && previo?.traffic?.level != null) n.copy(traffic = previo.traffic) else n
@@ -191,8 +195,20 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
     val feedSalidas = feedParaderos ?: feed
     val lejos = centroMapa.let { c -> c != null && Ubicacion.enBogota(c.first, c.second) && (base == null || Ubicacion.metros(c, base) > 350) }
 
+    val estadoPagina = rememberEstadoPagina(conPortada = true)
     MapaConPagina(
         titulo = if (zona != null) "En esta zona" else "Cerca de ti",
+        estado = estadoPagina,
+        portada = datoPortada(proximo, feedSalidas, zona != null, abrir) ?: when {
+            base == null && !Ubicacion.permiso -> DatoPortada(saludo, "activa tu ubicación y te digo qué bus te llega") { pedir.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
+            base == null && gpsApagado -> DatoPortada(saludo, "tu ubicación está apagada")
+            base == null && yo != null -> DatoPortada(saludo, "estás fuera de Bogotá")
+            error && cerca == null -> DatoPortada("Sin conexión", "toca para volver a intentar") { intento++ }
+            cerca?.isEmpty() == true -> DatoPortada(saludo, "no hay paraderos cerca de aquí")
+            sal != null && sal.isEmpty() -> DatoPortada("Sin buses", if (feedSalidas?.viejo == true) "los últimos datos ya vencieron" else "en la próxima hora cerca de ti")
+            else -> DatoPortada(saludo, "buscando tu próximo bus")
+        },
+        acciones = { if (!estadoPagina.mapaGrande) Esfera(Icons.Rounded.Layers, "Capas del mapa", { Tacto.tic(); estadoPagina.verMapa() }, sobreLuz = PortadaRutas.sobreLuz) else Spacer(Modifier.size(48.dp)) },
         finLista = FinLista,
         // Los botones del mapa abierto van encima de la barra de pestañas y de la tarjeta que flote sobre ella.
         margenAbajo = SobreBarra - BordeFlotante + SobreBarraFlota.alto.let { if (it > 0.dp) it + BordeFlotante else it },
@@ -343,6 +359,19 @@ fun CercaScreen(abrir: (Capa) -> Unit) {
             }
         },
     )
+}
+
+/** Lo que la portada dice del próximo bus, con lo que se sabe de él: en vivo no se aclara nada; si es de horario o viejo, sí. */
+private fun datoPortada(proximo: Pair<Stop, Arrival>?, feed: Feed?, otraZona: Boolean, abrir: (Capa) -> Unit): DatoPortada? {
+    val (s, a) = proximo ?: return null
+    val min = a.minutes ?: return null
+    val codigo = codigoVisible(a.code, a.name)
+    val vivo = feed?.enVivo == true && a.basis != "scheduled"
+    val aclara = if (vivo) "" else if (feed?.viejo == true) ", último dato de hace ${feed.minutos} min" else ", según horario"
+    val abre = { abrir(Capa.Paradero(s.id)) }
+    if (min <= 0) return DatoPortada("Ya llegó", "$codigo, ${s.name}$aclara", llego = vivo, alTocar = abre)
+    val hacia = a.name.takeIf { it.isNotBlank() }?.let { "hacia $it" } ?: "en ${s.name}"
+    return DatoPortada("$min min", (if (otraZona) "$codigo $hacia, en la zona que miras" else "tu $codigo $hacia") + aclara, alTocar = abre)
 }
 
 /**

@@ -106,6 +106,10 @@ uid = next(x for x in uid.groups() if x)
 
 # Arranque en frío: mediana de 7, después de una primera vez que no cuenta.
 sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(12)
+# La apertura en video, en frío: el ícono en la pantalla de inicio del sistema y cómo se enciende la app.
+sh(f"am force-stop {PKG}; input keyevent 3"); time.sleep(3)
+grab = subprocess.Popen(["adb", "shell", "screenrecord --time-limit 8 --size 540x1200 /sdcard/a.mp4"])
+time.sleep(1.5); sh(f"am start -n {PKG}/.MainActivity"); grab.wait(); adb("pull", "/sdcard/a.mp4", f"{salida}/apertura.mp4")
 tiempos = []
 for _ in range(7):
     sh(f"am force-stop {PKG}"); time.sleep(3)
@@ -118,7 +122,13 @@ m["arranque_ms"] = {"mediana": statistics.median(tiempos) if tiempos else None, 
 # Quieta en Cerca.
 for k in range(3):
     adb("emu", "geo", "fix", "-74.0790", "4.6370"); time.sleep(6)
-time.sleep(15); foto("1-cerca")
+time.sleep(15)
+# Desde la 0.2.90 la app abre en su portada: se mide y se baja a la página, que es lo que se compara.
+foto("0-portada")
+m["portada"] = tramo("portada", uid)
+if not tocar("Bajar a la página", intentos=2):
+    m["portada"] = None
+time.sleep(8); foto("1-cerca")
 m["cerca"] = tramo("cerca", uid)
 foto("2-cerca-60s")
 with open(f"{salida}/gps.txt", "w") as f:

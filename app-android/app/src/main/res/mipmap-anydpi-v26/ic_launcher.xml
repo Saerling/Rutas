@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- La línea que dobla tres veces, en blanco sobre la luz naranja. El de un solo color (íconos temáticos) usa el mismo signo. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/fondo" />
-    <foreground android:drawable="@drawable/ic_fg" />
-    <monochrome android:drawable="@drawable/ic_mono" />
+    <background android:drawable="@drawable/ic_fondo" />
+    <foreground android:drawable="@drawable/ic_frente" />
+    <monochrome android:drawable="@drawable/ic_frente" />
 </adaptive-icon>

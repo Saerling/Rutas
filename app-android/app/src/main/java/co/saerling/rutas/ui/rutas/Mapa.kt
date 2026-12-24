@@ -74,7 +74,7 @@ data class PuntoMapa(val id: String, val lat: Double, val lon: Double, val fuert
 data class TramoMapa(val puntos: List<List<Double>>, val color: Color, val discontinuo: Boolean = false)
 
 /** En las capturas de prueba (Robolectric) no hay motor de mapas: se pinta un mapa de mentira. */
-object ModoPrueba { var activo = false; var mapaAbierto = false }
+object ModoPrueba { var activo = false; var mapaAbierto = false; var enPagina = false }
 
 private fun iniciarMapLibre(c: Context) = MapLibre.getInstance(c.applicationContext)
 

@@ -177,7 +177,7 @@ private enum class SeccionP(val titulo: String, val palabras: String) {
     CRISTAL("Cristal", "cristal desenfoque blur liquid glass solido superficies barra"),
     FONDO("Fondo", "fondo aurora liso color vivo"),
     ANIMACION("Animación", "animacion animaciones velocidad movimiento rapido lento quitar"),
-    INICIO("Animación de inicio", "inicio arranque agujero negro abrir"),
+    INICIO("Animación de inicio", "inicio arranque apertura portada luz abrir"),
     RESPUESTA("Respuesta", "luz tocar tactil"),
     ESTILO("Estilo", "estilo mochy bitchord esquinas continuas actualizacion ventana carga orbes thinking orbs");
 
@@ -248,10 +248,13 @@ private fun ContenidoSeccion(s: SeccionP, almacen: Almacen, onBibliotecaFx: () -
             CarruselEstilos(
                 "Animación de inicio", AnimArranque.entries, Aspecto.arranque, { it.nombre }, { Aspecto.elegir(it) }, sangrar,
             ) { a ->
-                Box(Modifier.fillMaxSize().background(if (a == AnimArranque.NINGUNA) LectorColors.Bg else Color.Black), Alignment.Center) {
+                Box(Modifier.fillMaxSize().background(if (a == AnimArranque.NINGUNA) LectorColors.Bg else VeloLuz), Alignment.Center) {
                     when (a) {
-                        AnimArranque.RUTA, AnimArranque.PUNTOS -> LogoApp(Modifier.size(84.dp), conFondo = false)
-                        AnimArranque.RAPIDA -> LogoApp(Modifier.size(46.dp).graphicsLayer { alpha = 0.55f }, conFondo = false)
+                        AnimArranque.LUZ -> {
+                            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(co.saerling.rutas.R.drawable.ic_luz), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                            androidx.compose.foundation.Canvas(Modifier.size(58.dp)) { signo(center, size.minDimension / 2f) }
+                        }
+                        AnimArranque.RAPIDA -> androidx.compose.foundation.Canvas(Modifier.size(40.dp)) { signo(center, size.minDimension / 2f) }
                         AnimArranque.NINGUNA -> VistaBarra(Aspecto.superficie, Modifier.align(Alignment.BottomCenter))
                     }
                 }

@@ -83,6 +83,8 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
             }
         }
     }
+    // El signo de arriba, en cualquier pestaña: a Cerca, que sube a su portada (MapaConPagina).
+    LaunchedEffect(PortadaRutas.pedido) { if (PortadaRutas.pedido == PortadaRutas.Pedido.SUBIR) pestana = Pestana.Cerca }
     // El bus elegido en la tarjeta de abordaje: vive aquí, fuera de la tarjeta animada, para que «¿Dónde te bajas?» no
     // se cierre solo si la detección cambia mientras eliges.
     var busElegido by remember { mutableStateOf<co.saerling.rutas.data.Bus?>(null) }
@@ -207,13 +209,16 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
         ) {
             // Las pestañas en una píldora y Buscar en su esfera al lado, a 12 de los bordes.
             val enBarra = remember { Pestana.entries.filter { it != Pestana.Buscar } }
+            val luz = luzDeBarra()
             Row(
-                Modifier.navigationBarsPadding().padding(horizontal = BordeFlotante).padding(bottom = BordeFlotante).widthIn(max = 520.dp),
+                // Al abrir la app sube cuando la luz ya se encendió.
+                Modifier.graphicsLayer { val v = ((ArranqueRevelado.valor - .55f) / .45f).coerceIn(0f, 1f); alpha = v; translationY = (1f - v) * 24.dp.toPx() }
+                    .navigationBarsPadding().padding(horizontal = BordeFlotante).padding(bottom = BordeFlotante).widthIn(max = 520.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BarraRutas(enBarra, enBarra.indexOf(pestana), { pestana = it }, Modifier.weight(1f), dentro = Modifier.fx("noise") { noise(.07f) })
+                BarraRutas(enBarra, enBarra.indexOf(pestana), { if (it == pestana && it == Pestana.Cerca) PortadaRutas.pedido = PortadaRutas.Pedido.ALTERNAR else pestana = it }, luz, Modifier.weight(1f), dentro = Modifier.fx("noise") { noise(.07f) })
                 Spacer(Modifier.width(8.dp))
-                EsferaBarra(Pestana.Buscar, pestana == Pestana.Buscar, { pestana = Pestana.Buscar })
+                EsferaBarra(Pestana.Buscar, pestana == Pestana.Buscar, { pestana = Pestana.Buscar }, luz)
             }
         }
         AvisosHost(Modifier.align(Alignment.TopCenter))

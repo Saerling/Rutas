@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/luz" />
+    <item android:drawable="@drawable/ic_apertura" android:gravity="center" android:width="288dp" android:height="288dp" />
+</layer-list>

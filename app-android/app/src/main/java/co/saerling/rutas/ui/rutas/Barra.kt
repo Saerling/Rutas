@@ -14,14 +14,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -37,10 +38,30 @@ import kotlinx.coroutines.launch
 
 /** El cristal de la barra y de la esfera de buscar: recorte redondo, sombra suave y borde fino. */
 @Composable
-private fun Modifier.cristalBarra(): Modifier = this
-    .shadow(ChromeShadow.radius, CircleShape, clip = false, ambientColor = ChromeShadow.color, spotColor = ChromeShadow.color)
-    .clip(CircleShape)
-    .drawWithContent { drawContent(); drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f) }
+private fun Modifier.cristalBarra(luz: () -> Float): Modifier = this
+    .graphicsLayer {
+        // Sobre la portada no hay sombra: solo el cristal claro y su borde.
+        shadowElevation = ChromeShadow.radius.toPx() * (1f - luz()); shape = CircleShape; clip = true
+        ambientShadowColor = ChromeShadow.color; spotShadowColor = ChromeShadow.color
+    }
+    .drawWithContent {
+        val l = luz()
+        drawContent()
+        if (l < 1f) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f, alpha = 1f - l)
+        if (l > 0f) { val g = 1.dp.toPx(); drawRoundRect(BordeLuz, Offset(g / 2, g / 2), Size(size.width - g, size.height - g), CornerRadius(size.height / 2), style = Stroke(g), alpha = l) }
+    }
+
+/** El fondo de la barra: el cristal de siempre y, sobre la luz de la portada, un blanco tenue (sin desenfocar nada). */
+@Composable
+private fun FondoBarra(luz: State<Float>) {
+    val conCristal by remember(luz) { derivedStateOf { luz.value < 1f } }
+    if (conCristal) FondoCristal(CristalApp, Modifier.fillMaxSize().graphicsLayer { alpha = 1f - luz.value })
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(CristalLuz, alpha = luz.value) })
+}
+
+/** 1 = la barra va sobre la luz de la portada (tinta blanca); 0 = sobre la página. */
+@Composable
+fun luzDeBarra(): State<Float> = animateFloatAsState(if (PortadaRutas.sobreLuz) 1f else 0f, tween(if (Mov.reducido) 0 else 300), label = "luz")
 
 /** Cuánto más ancha es la pestaña elegida (lleva su palabra) que las demás (solo ícono). */
 private const val ANCHO_ELEGIDA = 2.1f
@@ -52,7 +73,7 @@ private val AltoPildora = 40.dp
  * el de atrás. Se lee todo al dibujar o al medir, así que moverse no recompone nada.
  */
 @Composable
-fun BarraRutas(pestanas: List<Pestana>, elegida: Int, alElegir: (Pestana) -> Unit, modifier: Modifier = Modifier, dentro: Modifier = Modifier) {
+fun BarraRutas(pestanas: List<Pestana>, elegida: Int, alElegir: (Pestana) -> Unit, luz: State<Float>, modifier: Modifier = Modifier, dentro: Modifier = Modifier) {
     val total = pestanas.size - 1 + ANCHO_ELEGIDA
     val izq = remember { Animatable(elegida.coerceAtLeast(0) / total) }
     val der = remember { Animatable((elegida.coerceAtLeast(0) + ANCHO_ELEGIDA) / total) }
@@ -68,13 +89,14 @@ fun BarraRutas(pestanas: List<Pestana>, elegida: Int, alElegir: (Pestana) -> Uni
         launch { izq.animateTo(a, if (derecha) atras else adelante) }
         der.animateTo(b, if (derecha) adelante else atras)
     }
-    val luz = LectorColors.Text.copy(alpha = 0.1f)
-    Box(modifier.height(AltoBarra).cristalBarra().then(dentro)) {
-        FondoCristal(CristalApp, Modifier.fillMaxSize())
+    val texto = LectorColors.Text
+    val tinta = { lerp(texto, Color.White, luz.value) }
+    Box(modifier.height(AltoBarra).cristalBarra { luz.value }.then(dentro)) {
+        FondoBarra(luz)
         Row(
             Modifier.fillMaxSize().padding(horizontal = 6.dp).drawBehind {
                 val h = AltoPildora.toPx()
-                drawRoundRect(luz, Offset(izq.value * size.width, (size.height - h) / 2), Size((der.value - izq.value).coerceAtLeast(0f) * size.width, h), CornerRadius(h / 2), alpha = visible.value)
+                drawRoundRect(tinta().copy(alpha = 0.1f + 0.05f * luz.value), Offset(izq.value * size.width, (size.height - h) / 2), Size((der.value - izq.value).coerceAtLeast(0f) * size.width, h), CornerRadius(h / 2), alpha = visible.value)
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -89,9 +111,9 @@ fun BarraRutas(pestanas: List<Pestana>, elegida: Int, alElegir: (Pestana) -> Uni
                         .clickable(fuente, null) { Tacto.tic(); alElegir(p) },
                     Alignment.Center,
                 ) {
-                    Icon(p.apagado, null, tint = LectorColors.Text, modifier = Modifier.size(24.dp).graphicsLayer { alpha = 0.7f * (1f - palabra.value) })
+                    Icon(p.apagado, null, tint = tinta(), modifier = Modifier.size(24.dp).graphicsLayer { alpha = (0.7f + 0.2f * luz.value) * (1f - palabra.value) })
                     if (sel || palabra.value > 0f) Text(
-                        p.label, style = LectorType.Serif.copy(fontSize = 19.sp, lineHeight = 22.sp), color = LectorColors.Text, maxLines = 1, softWrap = false,
+                        p.label, style = LectorType.Serif.copy(fontSize = 19.sp, lineHeight = 22.sp), color = tinta(), maxLines = 1, softWrap = false,
                         modifier = Modifier.graphicsLayer { alpha = palabra.value },
                     )
                 }
@@ -102,18 +124,19 @@ fun BarraRutas(pestanas: List<Pestana>, elegida: Int, alElegir: (Pestana) -> Uni
 
 /** Buscar, en su esfera de 52 al lado de la barra. */
 @Composable
-fun EsferaBarra(p: Pestana, elegida: Boolean, alElegir: () -> Unit, modifier: Modifier = Modifier) {
+fun EsferaBarra(p: Pestana, elegida: Boolean, alElegir: () -> Unit, luz: State<Float>, modifier: Modifier = Modifier) {
     val fuente = remember { MutableInteractionSource() }
-    val luz = LectorColors.Text.copy(alpha = 0.1f)
+    val texto = LectorColors.Text
+    val tinta = { lerp(texto, Color.White, luz.value) }
     val prendida by animateFloatAsState(if (elegida) 1f else 0f, tween(180), label = "buscar")
     Box(
-        modifier.size(AltoBarra).pressBounce(fuente, pressedScale = 0.92f).cristalBarra()
+        modifier.size(AltoBarra).pressBounce(fuente, pressedScale = 0.92f).cristalBarra { luz.value }
             .semantics { contentDescription = p.label; role = Role.Tab; selected = elegida }
             .clickable(fuente, null) { Tacto.tic(); alElegir() },
         Alignment.Center,
     ) {
-        FondoCristal(CristalApp, Modifier.fillMaxSize())
-        Box(Modifier.size(AltoPildora).drawBehind { drawCircle(luz, alpha = prendida) })
-        Icon(if (elegida) p.activo else p.apagado, null, tint = LectorColors.Text.copy(alpha = 0.7f + 0.3f * prendida), modifier = Modifier.size(24.dp))
+        FondoBarra(luz)
+        Box(Modifier.size(AltoPildora).drawBehind { drawCircle(tinta().copy(alpha = 0.1f), alpha = prendida) })
+        Icon(if (elegida) p.activo else p.apagado, null, tint = tinta().copy(alpha = 0.7f + 0.3f * maxOf(prendida, luz.value * .7f)), modifier = Modifier.size(24.dp))
     }
 }

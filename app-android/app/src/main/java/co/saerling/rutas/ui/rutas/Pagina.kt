@@ -9,6 +9,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +30,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -37,6 +41,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +53,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import co.saerling.rutas.data.Ubicacion
 import co.saerling.rutas.ui.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Medidas de lo que flota (filosofía de diseño): separación de los bordes, esferas de 48 y barra de 52. */
 val BordeFlotante = 12.dp
@@ -56,12 +68,25 @@ val SobreBarra = AltoBarra + BordeFlotante * 2
 
 /** Botón redondo de 48 que flota sobre la página o el mapa, con el ícono de 24. */
 @Composable
-fun Esfera(icono: ImageVector, descripcion: String, onClick: () -> Unit, modifier: Modifier = Modifier, tinte: Color = LectorColors.Text) {
+fun Esfera(icono: ImageVector, descripcion: String, onClick: () -> Unit, modifier: Modifier = Modifier, tinte: Color = LectorColors.Text, sobreLuz: Boolean = false) {
     Box(
-        modifier.size(48.dp).clip(CircleShape).background(LectorColors.Glass).border(1.dp, LectorColors.GlassBorder, CircleShape)
+        modifier.size(48.dp).clip(CircleShape).background(if (sobreLuz) CristalLuz else LectorColors.Glass).border(1.dp, if (sobreLuz) BordeLuz else LectorColors.GlassBorder, CircleShape)
             .semantics { role = Role.Button }.pressable(onClick),
         Alignment.Center,
-    ) { Icon(icono, descripcion, tint = tinte, modifier = Modifier.size(24.dp)) }
+    ) { Icon(icono, descripcion, tint = if (sobreLuz) Color.White else tinte, modifier = Modifier.size(24.dp)) }
+}
+
+/** El cristal de lo que flota sobre la luz de la portada: blanco muy tenue con su borde. */
+val CristalLuz = Color.White.copy(alpha = 0.15f)
+val BordeLuz = Color.White.copy(alpha = 0.26f)
+
+/** El signo, arriba a la izquierda de cada pestaña: sube a la portada. */
+@Composable
+fun SignoArriba(modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(48.dp).semantics { contentDescription = "Volver a la portada"; role = Role.Button }.pressable { Tacto.tic(); PortadaRutas.pedido = PortadaRutas.Pedido.SUBIR },
+        Alignment.Center,
+    ) { LogoApp(Modifier.clearAndSetSemantics { }) }
 }
 
 /** El título de la página, plegado en una píldora de cristal mate entre las esferas cuando la página se desliza. */
@@ -105,13 +130,17 @@ class EstadoPagina(grande: MutableState<Boolean>, val lista: LazyListState) {
 }
 
 @Composable
-fun rememberEstadoPagina(): EstadoPagina {
+fun rememberEstadoPagina(conPortada: Boolean = false): EstadoPagina {
     val grande = rememberSaveable { mutableStateOf(ModoPrueba.mapaAbierto) }
-    val lista = rememberLazyListState()
+    val lista = rememberLazyListState(if (conPortada && ModoPrueba.enPagina) 1 else 0, if (conPortada && ModoPrueba.enPagina) with(LocalDensity.current) { PasaBorde.roundToPx() } else 0)
     return remember(grande, lista) { EstadoPagina(grande, lista) }
 }
 
 private const val HUECO_MAPA = "hueco-mapa"
+/** Lo que asoma de la página al pie de la portada, y cuánto de su degradado queda por encima del borde al bajar a ella. */
+private val AsomaPagina = 40.dp
+private val PasaBorde = 30.dp
+private val DegradadoPagina = 118.dp
 private val AltoTarjetaMapa = 232.dp
 private val RadioTarjeta = 20.dp
 
@@ -140,8 +169,12 @@ fun MapaConPagina(
     finLista: Dp = 48.dp,
     /** Lo que tapa la barra de pestañas abajo (en Cerca). */
     margenAbajo: Dp = 0.dp,
+    /** La portada de Cerca: llena la pantalla y la página empieza justo debajo. */
+    portada: DatoPortada? = null,
 ) {
     val lista = estado.lista
+    /** Los elementos de la lista que van antes de la página. */
+    val ini = if (portada != null) 1 else 0
     val grande = estado.mapaGrande
     val densidad = LocalDensity.current
     var pedido by remember { mutableIntStateOf(0) }
@@ -157,7 +190,7 @@ fun MapaConPagina(
     }
     // Solo la página visible: la de Cerca sigue compuesta bajo las demás y no debe ganarles el «atrás».
     BackHandler(grande && (onBack != null || !TapaMapa.activa)) { estado.mapaGrande = false }
-    val desplazado by remember(lista) { derivedStateOf { lista.firstVisibleItemIndex > 1 || (lista.firstVisibleItemIndex == 1 && lista.firstVisibleItemScrollOffset > 40) || (lista.firstVisibleItemIndex == 0 && lista.firstVisibleItemScrollOffset > 160) } }
+    val desplazado by remember(lista, ini) { derivedStateOf { val i = lista.firstVisibleItemIndex - ini; i > 1 || (i == 1 && lista.firstVisibleItemScrollOffset > 40) || (i == 0 && lista.firstVisibleItemScrollOffset > 160) } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(LectorColors.Bg)) {
         val anchoPx = constraints.maxWidth
@@ -166,16 +199,53 @@ fun MapaConPagina(
         val tarjetaPx = with(densidad) { AltoTarjetaMapa.roundToPx() }
         /** Dónde va la tarjeta del mapa dentro de la página; null si quedó fuera de pantalla. */
         val hueco = remember(lista) { derivedStateOf { lista.layoutInfo.visibleItemsInfo.firstOrNull { it.key == HUECO_MAPA }?.offset } }
-        val aLaVista = remember(lista) { derivedStateOf { abre.value > 0f || hueco.value != null || lista.layoutInfo.totalItemsCount == 0 } }
+        val calentando = remember { mutableStateOf(ini > 0) }
+        val aLaVista = remember(lista) { derivedStateOf { abre.value > 0f || hueco.value != null || calentando.value || lista.layoutInfo.totalItemsCount == 0 } }
         val enTarjeta = remember { derivedStateOf { abre.value < 0.5f } }
+        val altoPortadaPx = altoPx - with(densidad) { AsomaPagina.roundToPx() }
+        /** Cuánto ha subido la página sobre la portada, de 0 a 1. */
+        val avance = remember(lista, ini, altoPx) { derivedStateOf { if (ini == 0 || lista.firstVisibleItemIndex > 0) 1f else (lista.firstVisibleItemScrollOffset / (altoPx * .78f)).coerceIn(0f, 1f) } }
+        // Con la portada delante, el mapa se crea cuando ya se encendió y se deja cargar un momento: al bajar ya está listo.
+        var creado by remember { mutableStateOf(ini == 0 || grande) }
+        if (ini > 0) LaunchedEffect(Unit) {
+            if (!creado) { withTimeoutOrNull(1_600) { snapshotFlow { avance.value > .02f }.first { it } }; creado = true }
+            delay(6_000); calentando.value = false
+        }
         val entorno = remember(altoPx, anchoPx) { EntornoMapa(aLaVista, enTarjeta, (altoPx - tarjetaPx) / 2, margenPx, chico) }
+
+        if (portada != null) {
+            /** La luz llena la pantalla: la barra y los íconos del sistema van en blanco. */
+            val sobreLuz by remember(avance) { derivedStateOf { avance.value < .86f } }
+            val fijarLuz = sobreLuz && !grande && !TapaMapa.activa
+            SideEffect { PortadaRutas.sobreLuz = fijarLuz; PortadaRutas.dato = portada }
+            DisposableEffect(Unit) { onDispose { PortadaRutas.sobreLuz = false } }
+            val viva by remember(avance) { derivedStateOf { avance.value < .6f && !TapaMapa.activa } }
+            // Con la página ya encima de toda la pantalla, la portada no se dibuja.
+            val cubierta = remember(lista, densidad) { derivedStateOf { lista.firstVisibleItemIndex > 1 || (lista.firstVisibleItemIndex == 1 && lista.firstVisibleItemScrollOffset > with(densidad) { DegradadoPagina.toPx() }) } }
+            Portada(portada, { avance.value }, viva && !grande, Modifier.graphicsLayer { alpha = if (cubierta.value) 0f else 1f })
+            val fondo = LectorColors.Bg
+            Box(Modifier.fillMaxSize().drawBehind {
+                val y = when (lista.firstVisibleItemIndex) { 0 -> (altoPortadaPx - lista.firstVisibleItemScrollOffset).toFloat(); 1 -> -lista.firstVisibleItemScrollOffset.toFloat(); else -> -size.height }
+                val d = DegradadoPagina.toPx()
+                if (y + d > 0f) drawRect(Brush.verticalGradient(listOf(fondo.copy(alpha = 0f), fondo), y, y + d), Offset(0f, y), Size(size.width, d))
+                val y1 = (y + d).coerceAtLeast(0f)
+                if (y1 < size.height) drawRect(fondo, Offset(0f, y1), Size(size.width, size.height - y1))
+            })
+            Encaje(lista, altoPortadaPx, with(densidad) { PasaBorde.toPx() })
+        }
 
         // Sin el estirón del final de la lista: la tarjeta del mapa va por encima de ella y se separarían.
         CompositionLocalProvider(androidx.compose.foundation.LocalOverscrollConfiguration provides null) {
+            val alcance = rememberCoroutineScope()
             LazyColumn(Modifier.fillMaxSize(), state = lista, contentPadding = PaddingValues(bottom = finLista)) {
+                if (portada != null) item("portada") {
+                    val abajo = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    ToquesPortada(portada, with(densidad) { anchoPx.toDp() }, with(densidad) { altoPx.toDp() }, with(densidad) { altoPortadaPx.toDp() }, { avance.value },
+                        { alcance.launch { lista.irAPagina(altoPortadaPx, with(densidad) { PasaBorde.toPx() }) } }, sobreBarra = margenAbajo + BordeFlotante + 4.dp + abajo - AsomaPagina)
+                }
                 item("arriba") {
                     Column {
-                        Spacer(Modifier.statusBarsPadding().height(if (onBack != null || acciones != null) 48.dp + 24.dp else 24.dp))
+                        Spacer(Modifier.statusBarsPadding().height(if (portada != null) PasaBorde + 72.dp else if (onBack != null || acciones != null) 48.dp + 24.dp else 24.dp))
                         if (fijoSiempre) Spacer(Modifier.height(with(densidad) { altoFijo.toDp() }))
                     }
                 }
@@ -201,7 +271,7 @@ fun MapaConPagina(
                 val w = if (chico.value) anchoPx - margenPx * 2 else anchoPx; val h = if (chico.value) tarjetaPx else altoPx
                 val p = medible.measure(Constraints.fixed(w, h))
                 layout(c.maxWidth, c.maxHeight) { p.place((c.maxWidth - w) / 2, (c.maxHeight - h) / 2) }
-            }) { CompositionLocalProvider(LocalEntornoMapa provides entorno) { mapa(pedido) } }
+            }) { if (creado) CompositionLocalProvider(LocalEntornoMapa provides entorno) { mapa(pedido) } else Box(Modifier.background(LectorColors.CardHigh)) }
             if (!grande) {
                 // La tarjeta entera es un botón; deslizar sobre ella mueve la página, no el mapa.
                 Box(
@@ -223,12 +293,16 @@ fun MapaConPagina(
             }
         }
 
+        val enPortada = portada != null && PortadaRutas.sobreLuz
         VeloEstado(desplazado && !grande, extra = if (onBack != null || acciones != null) 64.dp else 14.dp)
         Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.statusBarsPadding().padding(horizontal = BordeFlotante).padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.graphicsLayer { if (ini > 0) alpha = ((ArranqueRevelado.valor - .55f) / .45f).coerceIn(0f, 1f) }.statusBarsPadding().padding(horizontal = BordeFlotante).padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // En la página, volver; con el mapa abierto, cerrarlo. La esfera no cambia de sitio.
                 if (grande) Esfera(Icons.Rounded.Close, "Cerrar el mapa", { Tacto.tic(); estado.mapaGrande = false })
                 else if (onBack != null) Esfera(Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", onBack)
+                else if (portada != null) Box(Modifier.size(48.dp)) {
+                    androidx.compose.animation.AnimatedVisibility(!enPortada, enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.6f), exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.6f)) { SignoArriba() }
+                }
                 Box(Modifier.weight(1f).padding(horizontal = 8.dp), Alignment.Center) {
                     if (titulo != null) TituloPlegado(titulo, desplazado || grande)
                 }
@@ -243,5 +317,54 @@ fun MapaConPagina(
             grande, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = BordeFlotante, bottom = BordeFlotante + margenAbajo),
             enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.8f), exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.8f),
         ) { Esfera(Icons.Rounded.MyLocation, "Ir a mi ubicación", { Tacto.tic(); if (Ubicacion.actual != null) pedido++ else Avisos.mostrar("Todavía no sabemos dónde estás") }) }
+    }
+}
+
+/** Baja de la portada (o de un punto intermedio) al comienzo de la página. */
+private suspend fun LazyListState.irAPagina(altoPortada: Int, pasa: Float) {
+    if (firstVisibleItemIndex > 0) return animateScrollToItem(1, pasa.toInt())
+    val falta = altoPortada + pasa - firstVisibleItemScrollOffset
+    if (Mov.reducido) scrollToItem(1, pasa.toInt()) else animateScrollBy(falta, spring(dampingRatio = 1f, stiffness = 170f, visibilityThreshold = .5f))
+}
+
+/** Sube a la portada desde donde esté la lista. */
+private suspend fun LazyListState.irAPortada() {
+    // Desde muy abajo, primero salta cerca: recorrer toda la lista tardaría.
+    if (firstVisibleItemIndex > 4) scrollToItem(3)
+    if (Mov.reducido) scrollToItem(0) else animateScrollToItem(0)
+}
+
+/**
+ * La portada y la página encajan: al soltar entre las dos, sigue hacia donde ibas (con un 15 % basta) y nunca se queda a
+ * medias. También atiende lo que piden el signo de arriba y la pestaña Cerca.
+ */
+@Composable
+private fun Encaje(lista: LazyListState, altoPortada: Int, pasa: Float) {
+    LaunchedEffect(lista, altoPortada) {
+        var enPortada = lista.firstVisibleItemIndex == 0 && lista.firstVisibleItemScrollOffset < altoPortada / 2
+        snapshotFlow { lista.isScrollInProgress }.collect { mueve ->
+            if (mueve) return@collect
+            try {
+                val i = lista.firstVisibleItemIndex; val o = lista.firstVisibleItemScrollOffset
+                if (i == 0) {
+                    val aPortada = if (enPortada) o < altoPortada * .15f else o < altoPortada * .85f
+                    enPortada = aPortada
+                    if (aPortada) { if (o > 0) { if (Mov.reducido) lista.scrollToItem(0) else lista.animateScrollToItem(0) } }
+                    else lista.irAPagina(altoPortada, pasa)
+                } else {
+                    enPortada = false
+                    if (i == 1 && o < pasa - 1f) lista.irAPagina(altoPortada, pasa)
+                }
+            } catch (e: CancellationException) {
+                // Un dedo sobre la lista interrumpe el encaje, no a quien lo cuida.
+                kotlin.coroutines.coroutineContext.ensureActive()
+            }
+        }
+    }
+    val pedido = PortadaRutas.pedido
+    LaunchedEffect(pedido) {
+        if (pedido == null) return@LaunchedEffect
+        val enPortada = lista.firstVisibleItemIndex == 0 && lista.firstVisibleItemScrollOffset < altoPortada / 2
+        try { if (pedido == PortadaRutas.Pedido.ALTERNAR && enPortada) lista.irAPagina(altoPortada, pasa) else lista.irAPortada() } finally { PortadaRutas.pedido = null }
     }
 }

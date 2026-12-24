@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Antes de Android 12 el fondo de la ventana hace de pantalla de inicio: el naranja de la luz con el signo. La app lo
+         cambia por el fondo del tema apenas se abre (MainActivity). -->
     <style name="Theme.Rutas" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:windowBackground">@drawable/apertura</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <color name="fondo">#0B0B0C</color>
+    <!-- El tono medio de la luz (ui/Luz.kt, VeloLuz): de él sale la portada. -->
+    <color name="luz">#CB3D16</color>
 </resources>

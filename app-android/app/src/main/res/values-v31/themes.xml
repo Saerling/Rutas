@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Pantalla de inicio del sistema: solo el punto de partida de la ruta. La animación de la app (Arranque.kt)
-         empieza en ese mismo punto y dibuja el resto, así que el paso de una a otra no se nota. -->
+    <!-- Pantalla de inicio del sistema: el signo sobre el naranja de la luz. La portada (ui/Portada.kt) empieza con ese
+         mismo dibujo, así que el paso de una a otra no se nota. -->
     <style name="Theme.Rutas" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:windowBackground">@color/luz</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowSplashScreenBackground">@color/fondo</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="android:windowSplashScreenBackground">@color/luz</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_apertura</item>
     </style>
 </resources>
