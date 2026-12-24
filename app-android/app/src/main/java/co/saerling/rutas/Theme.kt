@@ -78,7 +78,7 @@ fun colorDePaleta(nombre: String, oscuro: Boolean = true): Color {
 
 // Negro o blanco, según cuál se lea mejor encima del color dado.
 fun textoSobre(color: Color): Color =
-    if (color.luminance() > 0.5f) Color.Black else Color.White
+    if (color.luminance() > 0.27f) Color.Black else Color.White
 
 // Paleta de Mochy (ui/theme/Theme.kt de Mochy Music): monocroma, sin color dinámico de Material You. Mochy deja
 // sin fijar los surfaceContainer*, outline, tertiary… y ahí Material pone sus grises violáceos; aquí van neutros.

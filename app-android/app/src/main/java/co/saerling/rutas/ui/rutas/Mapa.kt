@@ -290,7 +290,7 @@ fun Mapa(
                 s.addLayer(org.maplibre.android.style.layers.FillExtrusionLayer("edificios", "carto").apply {
                     sourceLayer = "building"; minZoom = 14.5f
                     setProperties(
-                        fillExtrusionColor(when (luzMapa) { 0 -> 0xFF3A1A12.toInt(); 3 -> 0xFF2A313D.toInt(); else -> 0xFF1E1F23.toInt() }),
+                        fillExtrusionColor(when (TemaActual.luz) { 0 -> 0xFF3A1A12.toInt(); 3 -> 0xFF2A313D.toInt(); else -> 0xFF1E1F23.toInt() }),
                         fillExtrusionHeight(Expression.coalesce(Expression.get("render_height"), Expression.literal(9))),
                         fillExtrusionBase(Expression.coalesce(Expression.get("render_min_height"), Expression.literal(0))),
                         fillExtrusionOpacity(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(14.5, 0f), Expression.stop(16, 0.85f))),

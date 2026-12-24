@@ -75,7 +75,7 @@ object LectorColors {
     /** Pista de los medidores (lo que falta). */
     val PistaMedidor: Color get() = c(0x38FFFFFF, 0x2EFFFFFF, 0x33FFFFFF)
     /** Botones redondos y píldoras. */
-    val PillFill: Color get() = c(0x17FFFFFF, 0x1AFAFAFA, 0x17FFFFFF)
+    val PillFill: Color get() = c(0x17FFFFFF, 0x17FAFAFA, 0x12FFFFFF)
     /** Línea divisoria fina. */
     val Linea: Color get() = c(0x24FFFFFF, 0x1AFFFFFF, 0x1FFFFFFF)
     /** Velo para resaltar una fila al pulsar. */

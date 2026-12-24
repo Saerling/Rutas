@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -997,7 +998,7 @@ private fun PistaGuia(fraccion: () -> Float, paradas: Int, hechas: Int, acento: 
         if (!compacta) {
             val lado = cap * 0.62f
             translate(xa - lado / 2f, cy - lado / 2f) {
-                with(icono) { draw(androidx.compose.ui.geometry.Size(lado, lado), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(if (acento == Color.White) Color.Black else Color.White)) }
+                with(icono) { draw(androidx.compose.ui.geometry.Size(lado, lado), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(if (acento.luminance() > .27f) LectorColors.Bg else Color.White)) }
             }
         }
     }
@@ -1072,7 +1073,7 @@ private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, t
                     else -> Icons.AutoMirrored.Rounded.DirectionsWalk
                 }
                 Icon(ic, if (hecho) "Hecho" else if (bus) "Bus" else if (transbordo) "Transbordo" else "A pie",
-                    tint = if (actual) LectorColors.Bg else if (hecho) Color.White else if (bus) LectorColors.linea(color) else LectorColors.Text, modifier = Modifier.size(17.dp))
+                    tint = if (actual) LectorColors.Bg else if (hecho) (if (bus) Color.White else LectorColors.Bg) else if (bus) LectorColors.linea(color) else LectorColors.Text, modifier = Modifier.size(17.dp))
             }
         }
         Spacer(Modifier.width(6.dp))
@@ -1088,7 +1089,7 @@ private fun PasoViaje(l: Leg, guia: Guia?, hecho: Boolean, modifier: Modifier, t
             Column(Modifier.fillMaxWidth().clip(SuaveShape(20.dp)).background(fondo)
                 .then(if (actual) Modifier else Modifier.border(1.dp, LectorColors.GlassBorder, SuaveShape(20.dp)))
                 .padding(horizontal = 16.dp, vertical = 14.dp).animateContentSize()) {
-                if (actual) Text("AHORA", style = LectorType.Label.copy(fontWeight = FontWeight.Bold), color = if (bus) color else tenue, modifier = Modifier.padding(bottom = 2.dp))
+                if (actual) Text("AHORA", style = LectorType.Label.copy(fontWeight = FontWeight.Bold), color = if (bus) androidx.compose.ui.graphics.lerp(color, Color.Black, .3f) else tenue, modifier = Modifier.padding(bottom = 2.dp))
                 val titulo = when {
                     bus -> "Toma el ${codigoVisible(l.code, l.headsign)}"
                     transbordo -> "Transbordo en ${l.from.name}"
