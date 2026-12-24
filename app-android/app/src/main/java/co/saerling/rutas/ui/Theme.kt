@@ -43,7 +43,7 @@ object LectorColors {
     /** Campos, filas de ajustes y tarjetas: translúcidas, la luz sigue por debajo. */
     val Card: Color get() = c(0xCC4C1208, 0xDB1D1311, 0xCC3F4A5E)
     /** Lo mismo pero un escalón más marcado (campo con foco, mosaicos). */
-    val CardHigh: Color get() = c(0xD9612A20, 0xE6312522, 0xD94F5A6E)
+    val CardHigh: Color get() = c(0xD9612A20, 0xE6312522, 0xD94A5568)
     /** Fondo de las hojas inferiores y de los menús: macizo. */
     val Hoja: Color get() = c(0xFF3A0D06, 0xFF150E0C, 0xFF323947)
     /** Filas sobre una hoja: un escalón distintas de la hoja. */
@@ -55,21 +55,21 @@ object LectorColors {
     val GlassBorder: Color get() = c(0x1AFFFFFF, 0x12FFFFFF, 0x14FFFFFF)
     val GlassBorderBrush: Brush get() = Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x12FFFFFF)))
     val Text: Color get() = c(0xFFFFFFFF, 0xFFFBF6F0, 0xFFECEFF4)
-    val Muted: Color get() = c(0xD6FFFFFF, 0xADFBF6F0, 0xCCECEFF4)
+    val Muted: Color get() = c(0xE0FFFFFF, 0xADFBF6F0, 0xD6ECEFF4)
     /** Texto de pista dentro de un campo vacío. */
-    val Pista: Color get() = c(0xC7FFFFFF, 0x9EFBF6F0, 0xBDECEFF4)
+    val Pista: Color get() = c(0xD1FFFFFF, 0x9EFBF6F0, 0xCCECEFF4)
     /** El durazno de la luz para letra: se lee en pequeño sobre las tres. */
-    val Acento: Color get() = c(0xFFFFCFA8, 0xFFFF9668, 0xFFEBCB8B)
+    val Acento: Color get() = c(0xFFFFDCC0, 0xFFFF9668, 0xFFF0D59E)
     /** A tiempo / en vivo. */
-    val Bien: Color get() = c(0xFF86ECAE, 0xFF5FD59A, 0xFFB5D39C)
+    val Bien: Color get() = c(0xFFA8F4C5, 0xFF5FD59A, 0xFFC3DFAC)
     /** Tarde o con aviso. */
-    val Tarde: Color get() = c(0xFFFFD070, 0xFFF0B456, 0xFFEBCB8B)
+    val Tarde: Color get() = c(0xFFFFE08F, 0xFFF0B456, 0xFFF0D59E)
     /** Trancado, cancelado o con error. */
-    val Error: Color get() = c(0xFFFFA39C, 0xFFFF8A84, 0xFFF6C0C6)
+    val Error: Color get() = c(0xFFFFD0CC, 0xFFFF8A84, 0xFFF9CDD2)
     /** La placa pequeña del código de una ruta: oscura, para que su marca de color se vea. */
     val Placa: Color get() = c(0xEB170503, 0xEB0B0807, 0xEB242933)
-    /** Azul de los tramos finos sobre una tarjeta. */
-    val Azul: Color get() = c(0xFFA9C4FF, 0xFF8FB0FF, 0xFFA9C6E8)
+    /** El color de una ruta en una línea fina sobre la luz o una tarjeta: aclarado, para que no se pierda en el naranja. */
+    fun linea(color: Color): Color = androidx.compose.ui.graphics.lerp(color, Color.White, if (TemaActual.nord) .4f else if (TemaActual.dia) .55f else .3f)
     /** Pista de los medidores (lo que falta). */
     val PistaMedidor: Color get() = c(0x38FFFFFF, 0x2EFFFFFF, 0x33FFFFFF)
     /** Botones redondos y píldoras. */

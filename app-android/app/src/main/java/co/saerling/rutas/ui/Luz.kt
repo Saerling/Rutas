@@ -44,10 +44,10 @@ class PaletaLuz(fondo: Int, medio: Int, brillo: Int, val grano: Float) {
 
     companion object {
         val Portada = PaletaLuz(0x3B0705, 0xEE4A1A, 0xFFD3A1, .13f)
-        /** Por [TemaActual.luz]: día, noche (negro puro), noche (oscuro) y Nord. */
+        /** Medidas para que toda letra dé 4,5 de contraste o más hasta en el punto más claro. Por [TemaActual.luz]: día, noche (negro puro), noche (oscuro) y Nord. */
         val Paginas = arrayOf(
-            PaletaLuz(0x2A0604, 0xAD320E, 0xD0531F, .055f), PaletaLuz(0x050303, 0x3A1208, 0x6A2410, .035f),
-            PaletaLuz(0x0D0706, 0x4A190C, 0x7A2C15, .04f), PaletaLuz(0x2A303C, 0x3F4A5E, 0x53617A, .03f),
+            PaletaLuz(0x2A0604, 0x9A2B0C, 0xAB4119, .055f), PaletaLuz(0x050303, 0x3A1208, 0x6A2410, .035f),
+            PaletaLuz(0x0D0706, 0x4A190C, 0x7A2C15, .04f), PaletaLuz(0x2A303C, 0x3C4658, 0x4D5A72, .03f),
         )
     }
 }

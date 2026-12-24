@@ -178,7 +178,7 @@ private fun Esperando() {
 /** La tarjeta dibujada: degradado del acento, chip y el número cuando se conoce. */
 @Composable
 private fun DibujoTarjeta(modifier: Modifier, numero: String?) {
-    val acento = MaterialTheme.colorScheme.primary
+    val acento = co.saerling.rutas.LocalAcento.current
     Box(modifier.clip(SuaveShape(20.dp)).background(Brush.linearGradient(listOf(acento, acento.copy(alpha = 0.55f), Color(0xFF1B1D22)))).padding(14.dp)) {
         Box(Modifier.size(30.dp, 22.dp).clip(SuaveShape(5.dp)).background(Color(0xFFE8C77A)))
         Text("TuLlave", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.align(Alignment.TopEnd))

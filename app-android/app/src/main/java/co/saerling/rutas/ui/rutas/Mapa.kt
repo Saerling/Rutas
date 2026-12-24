@@ -635,6 +635,8 @@ private fun desplazamientoEtiqueta(): Expression {
 /** Cómo va el tráfico según la velocidad de los buses en tráfico mixto (las paradas incluidas). */
 fun nivelTrafico(kmh: Int) = when { kmh >= 15 -> "fluido"; kmh >= 8 -> "moderado"; else -> "lento" }
 fun colorTrafico(nivel: String?): Color = when (nivel) { "fluido" -> Color(0xFF45CC72); "moderado" -> Color(0xFFF7B04A); "lento" -> Color(0xFFF26166); else -> Color(0xFF8E8E93) }
+/** El mismo nivel para una letra: los tonos que se leen sobre la luz. */
+fun letraTrafico(nivel: String?): Color = when (nivel) { "fluido" -> LectorColors.Bien; "moderado" -> LectorColors.Tarde; "lento" -> LectorColors.Error; else -> LectorColors.Muted }
 private fun hexTrafico(nivel: String?) = String.format("#%06X", 0xFFFFFF and colorTrafico(nivel).toArgb())
 
 /** Distancia en metros entre dos puntos (lat, lon), aproximada para distancias cortas. */

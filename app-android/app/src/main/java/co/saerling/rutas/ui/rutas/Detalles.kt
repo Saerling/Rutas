@@ -281,13 +281,13 @@ private fun LineaViene(b: Bus, a: Arrival, aqui: String, alTocar: () -> Unit) {
             a.minutes?.let { m -> Text(if (m <= 0) "llegando" else "a $m min", style = LectorType.Label.copy(fontWeight = FontWeight.Medium), color = LectorColors.Muted) }
         }
         Box(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 4.dp), Alignment.CenterStart) {
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(SuaveShape(2.dp)).background(color))
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(SuaveShape(2.dp)).background(LectorColors.linea(color)))
             Box(Modifier.size(12.dp).clip(CircleShape).background(LectorColors.Bg).border(2.dp, LectorColors.Text, CircleShape))
             Box(Modifier.align(Alignment.Center)) {
                 val id = BusesEnMovimiento.SISTEMAS[a.system] ?: BusesEnMovimiento.SISTEMAS.getValue("other")
                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(id), null, Modifier.size(22.dp).rotate(90f))
             }
-            Box(Modifier.align(Alignment.CenterEnd).size(14.dp).clip(CircleShape).background(LectorColors.Bg).border(2.5.dp, color, CircleShape))
+            Box(Modifier.align(Alignment.CenterEnd).size(14.dp).clip(CircleShape).background(LectorColors.Bg).border(2.5.dp, LectorColors.linea(color), CircleShape))
         }
         Row {
             Text(b.nextStop.orEmpty(), style = LectorType.Label, color = LectorColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -1300,10 +1300,10 @@ private fun FilaParada(
     ) {
         Box(Modifier.width(28.dp).fillMaxHeight(), Alignment.Center) {
             androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-                val x = size.width / 2f; val cy = size.height / 2f
+                val x = size.width / 2f; val cy = size.height / 2f; val linea = LectorColors.linea(color)
                 fun tramo(r: Riel, y0: Float, y1: Float) {
                     when (r) {
-                        Riel.LLENO -> drawLine(color, Offset(x, y0), Offset(x, y1), 4.dp.toPx())
+                        Riel.LLENO -> drawLine(linea, Offset(x, y0), Offset(x, y1), 4.dp.toPx())
                         Riel.PUNTEADO -> drawLine(gris, Offset(x, y0), Offset(x, y1), 3.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round,
                             androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(0.1f, 6.dp.toPx())))
                         Riel.NADA -> Unit

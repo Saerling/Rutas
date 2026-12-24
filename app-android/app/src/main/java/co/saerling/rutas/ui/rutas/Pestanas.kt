@@ -509,7 +509,7 @@ private fun ResumenVias(t: TraficoZona?, novedades: Int, incidentes: List<Incide
         Row(verticalAlignment = Alignment.CenterVertically) {
             val nivel = t?.level
             Box(Modifier.size(36.dp).clip(SuaveShape(12.dp)).background(colorTrafico(nivel).copy(alpha = 0.18f)), Alignment.Center) {
-                Icon(Icons.Rounded.Traffic, null, tint = colorTrafico(nivel), modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Traffic, null, tint = letraTrafico(nivel), modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -936,7 +936,7 @@ fun BarraViaje(it: Itinerary, modifier: Modifier = Modifier) {
         it.legs.forEach { l ->
             val pie = l.mode != "transit"
             Box(Modifier.weight(l.minutes.coerceAtLeast(1).toFloat() / total).fillMaxHeight().clip(SuaveShape(3.dp))
-                .background(if (pie) LectorColors.PillFill else colorSistema(l.system)))
+                .background(if (pie) LectorColors.PillFill else LectorColors.linea(colorSistema(l.system))))
         }
     }
 }

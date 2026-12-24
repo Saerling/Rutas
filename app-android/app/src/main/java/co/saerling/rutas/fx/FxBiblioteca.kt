@@ -64,11 +64,11 @@ fun BibliotecaFxPantalla(items: List<FxItem>, onBack: () -> Unit, modifier: Modi
                     item(key = "h_$origen") {
                         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(origen, style = MaterialTheme.typography.titleMedium, color = acento, fontWeight = FontWeight.SemiBold)
-                                Text(UrlOrigenFx[origen] ?: "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground.copy(.5f))
+                                Text(origen, style = MaterialTheme.typography.titleMedium, color = co.saerling.rutas.ui.LectorColors.Acento, fontWeight = FontWeight.SemiBold)
+                                Text(UrlOrigenFx[origen] ?: "", style = MaterialTheme.typography.labelSmall, color = co.saerling.rutas.ui.LectorColors.Muted)
                             }
                             val ids = grupo.map { it.id }; val todos = ids.all { Fx.on(it) }
-                            TextButton({ Fx.setAll(ids, !todos) }) { Text(if (todos) "Apagar todo" else "Activar todo") }
+                            TextButton({ Fx.setAll(ids, !todos) }) { Text(if (todos) "Apagar todo" else "Activar todo", color = co.saerling.rutas.ui.LectorColors.Acento) }
                         }
                     }
                     items(grupo, key = { it.id }) { it ->

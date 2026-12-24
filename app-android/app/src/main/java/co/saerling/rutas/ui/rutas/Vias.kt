@@ -87,7 +87,7 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
                         Tarjeta(Modifier.padding(horizontal = Margen).padding(top = 14.dp), radio = 20.dp, color = LectorColors.CardHigh) {
                             val nivel = d.kmh?.let { nivelTrafico(it) }
                             Row(verticalAlignment = Alignment.Bottom) {
-                                Text("${d.kmh ?: "—"}", style = LectorType.Numero.copy(fontSize = 36.sp, lineHeight = 38.sp), color = colorTrafico(nivel))
+                                Text("${d.kmh ?: "—"}", style = LectorType.Numero.copy(fontSize = 36.sp, lineHeight = 38.sp), color = letraTrafico(nivel))
                                 Text(" km/h", style = LectorType.Section, color = LectorColors.Muted, modifier = Modifier.padding(bottom = 6.dp))
                                 Spacer(Modifier.weight(1f))
                                 PuntoVivo(); Spacer(Modifier.width(6.dp))
@@ -106,8 +106,8 @@ fun ViasScreen(abrir: (Capa) -> Unit, onBack: () -> Unit) {
                         items(lentas.take(12).size) { i ->
                             val z = lentas[i]
                             Row(Modifier.fillMaxWidth().resaltable { foco = z.lat to z.lon; vez++; pagina.verMapa() }.padding(horizontal = Margen, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(colorTrafico(z.level).copy(alpha = 0.16f)), Alignment.Center) {
-                                    Text("${z.kmh}", style = LectorType.Section.copy(fontWeight = FontWeight.Bold), color = colorTrafico(z.level))
+                                Box(Modifier.size(38.dp).clip(SuaveShape(12.dp)).background(LectorColors.Placa), Alignment.Center) {
+                                    Text("${z.kmh}", style = LectorType.Section.copy(fontWeight = FontWeight.Bold), color = letraTrafico(z.level))
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
