@@ -114,6 +114,13 @@ fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Mod
     BoxWithConstraints(modifier.fillMaxSize().clearAndSetSemantics { }) {
         val m = remember(maxWidth, maxHeight, abajo) { Medidas(maxWidth, maxHeight - abajo) }
         Luz(viva, { 1f - suave(.05f, .8f, ArranqueRevelado.valor) }, Modifier.fillMaxSize())
+        // Una sombra del rojo oscuro de la luz detrás del dato y su frase: el blanco se lee aunque pase una mancha clara.
+        Box(Modifier.fillMaxSize().drawBehind {
+            val d = 230f * m.u * density; val y0 = m.yCifra.dp.toPx() + 20f * m.u * density - d
+            val a = .24f * suave(.4f, 1f, ArranqueRevelado.valor) * (1f - suave(.05f, .5f, avance()))
+            // Paradas de una curva suave: no se le ve el borde.
+            if (a > 0f) drawRect(Brush.verticalGradient(List(17) { i -> Sombra.copy(alpha = a * suave(0f, .8f, 1f - kotlin.math.abs(i - 8) / 8f)) }, y0, y0 + d * 2f), Offset(0f, y0), Size(size.width, d * 2f))
+        })
         SignoVivo(m, avance, dato.llego)
         // Las letras suben una por una cuando la luz ya se ve.
         val entrada = remember { Animatable(if (Mov.reducido || Aspecto.arranque == AnimArranque.NINGUNA) 9f else 0f) }
@@ -122,12 +129,7 @@ fun Portada(dato: DatoPortada, avance: () -> Float, viva: Boolean, modifier: Mod
             if (entrada.value < 9f) { entrada.animateTo(2f, tween(2000, easing = LinearEasing)); entrada.snapTo(9f) }
         }
         val sube = Modifier.graphicsLayer { val h = avance().coerceIn(0f, 1f); alpha = 1f - suave(.05f, .5f, h); translationY = -h * 40.dp.toPx() }
-        // Una sombra del rojo oscuro de la luz detrás del dato y su frase: el blanco se lee aunque pase una mancha clara.
-        Box(sube.fillMaxSize().drawBehind {
-            val y = m.yCifra.dp.toPx(); val d = 150f * m.u * density
-            val a = .24f * suave(.4f, 1f, ArranqueRevelado.valor)
-            drawRect(Brush.verticalGradient(0f to Sombra.copy(alpha = 0f), .38f to Sombra.copy(alpha = a), .72f to Sombra.copy(alpha = a), 1f to Sombra.copy(alpha = 0f), startY = y - d * .85f, endY = y + d * 1.15f), Offset(0f, y - d * .85f), Size(size.width, d * 2f))
-        }) {
+        Box(sube.fillMaxSize()) {
             Cifra(dato.cifra, (80f * m.u).dp, (m.ancho.value - 56f * m.u).dp, { entrada.value }, Modifier.centradoEn(m.yCifra.dp))
             // La frase crece con la letra grande del teléfono (hasta un 30 %); la cifra ya es enorme.
             val tam = with(LocalDensity.current) { ((19f * m.u).coerceAtLeast(16f) * fontScale.coerceIn(1f, 1.3f)).dp.toSp() }
