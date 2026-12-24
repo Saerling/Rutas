@@ -236,7 +236,7 @@ fun ToquesPortada(dato: DatoPortada, ancho: Dp, altoPantalla: Dp, alto: Dp, avan
                 .then(if (dato.alTocar != null) Modifier.pressable { Tacto.tic(); dato.alTocar.invoke() } else Modifier),
         )
         // Con la pantalla acostada y un viaje en curso la flecha no cabe bajo la frase: queda deslizar.
-        if ((alto - sobreBarra).value - 48f >= m.yFrase + 16f * m.u) Box(
+        if ((alto - sobreBarra).value - 48f >= m.yFrase + 40f * m.u) Box(
             Modifier.align(Alignment.BottomCenter).offset(y = -sobreBarra).size(56.dp, 48.dp).graphicsLayer { alpha = (1f - avance() * 8f).coerceIn(0f, 1f) * suave(.7f, 1f, ArranqueRevelado.valor) }
                 .semantics { contentDescription = "Bajar a la página"; role = Role.Button }.pressable { Tacto.tic(); bajar() },
             Alignment.Center,

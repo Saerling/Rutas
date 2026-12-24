@@ -1,6 +1,10 @@
 # Novedades de Rutas
 
 ## Diciembre de 2026
+- Ícono nuevo: la línea que dobla tres veces, en blanco sobre la luz naranja. También en los avisos y en los atajos.
+- La app abre en una portada con los minutos que le faltan a tu bus. Desliza hacia arriba y ahí sigue Cerca, como siempre.
+- El signo de arriba, en cualquier pestaña, te devuelve a la portada.
+- Abre más rápido.
 - Diseño nuevo: cada pantalla es una página que se desliza y el mapa va en una tarjeta que crece al tocarla.
 - Los códigos de los buses se ven sobre el mapa abierto.
 - Con mala señal ya no dice «en vivo» si el dato es viejo.
