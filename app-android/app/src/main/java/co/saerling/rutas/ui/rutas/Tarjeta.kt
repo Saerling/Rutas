@@ -180,7 +180,7 @@ private fun Esperando() {
 @Composable
 private fun DibujoTarjeta(modifier: Modifier, numero: String?) {
     // Con un acento claro se oscurece un poco: las letras de la tarjeta van en blanco.
-    val acento = co.saerling.rutas.LocalAcento.current.let { if (it.luminance() > .22f) androidx.compose.ui.graphics.lerp(it, Color.Black, .45f) else it }
+    val acento = co.saerling.rutas.LocalAcento.current.let { if (it.luminance() > .25f) androidx.compose.ui.graphics.lerp(it, Color.Black, .45f) else it }
     Box(modifier.clip(SuaveShape(20.dp)).background(Brush.linearGradient(listOf(acento, acento.copy(alpha = 0.55f), Color(0xFF1B1D22)))).padding(14.dp)) {
         Box(Modifier.size(30.dp, 22.dp).clip(SuaveShape(5.dp)).background(Color(0xFFE8C77A)))
         Text("TuLlave", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.align(Alignment.TopEnd))

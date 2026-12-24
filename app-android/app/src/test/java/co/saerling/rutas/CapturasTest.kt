@@ -117,7 +117,9 @@ class CapturasTest {
             }
         }
     }
-    @Test fun ir() {
+    @Test fun ir() = pantallaIr("02-ir", true)
+    @Test fun irDia() = pantallaIr("02b-ir-dia", false)
+    private fun pantallaIr(nombre: String, oscuro: Boolean) {
         Planeador.hasta = co.saerling.rutas.data.Place("x", "Universidad Nacional", "Teusaquillo", "stop", 4.638, -74.084)
         Planeador.desde = co.saerling.rutas.data.Place("y", "Calle 57", "Chapinero", "stop", 4.649, -74.063)
         val plan = Json { ignoreUnknownKeys = true; coerceInputValues = true }.decodeFromString<PlanResult>(dato("plan"))
@@ -127,7 +129,7 @@ class CapturasTest {
         fun m(s: String) = java.time.OffsetDateTime.parse(s).plus(corre).toString()
         Planeador.resultado = plan.copy(itineraries = plan.itineraries.map { x -> x.copy(start = m(x.start), end = m(x.end), legs = x.legs.map { l -> l.copy(start = m(l.start), end = m(l.end)) }) }, next = null)
         Planeador.claveRes = "x|y"
-        capturar("02-ir") { RutasApp(almacen, Pestana.Ir) }
+        capturar(nombre, oscuro) { RutasApp(almacen, Pestana.Ir) }
     }
     // Páginas enteras (pantalla larga) y el mapa abierto, para revisar todo lo que queda bajo el pliegue.
     @Config(qualifiers = "w411dp-h2400dp-xhdpi") @Test fun cercaLarga() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("20-cerca-larga", oscuro = false) { RutasApp(almacen) } }
@@ -149,12 +151,14 @@ class CapturasTest {
         repeat(3) { co.saerling.rutas.data.MisRutas.usar("A642·H642") }
         capturar("13-novedades") { RutasApp(almacen, capaInicial = Capa.Novedades) }
     }
-    @Test fun guardados() {
+    @Test fun guardados() = pantallaGuardados("14-guardados", true)
+    @Test fun guardadosDia() = pantallaGuardados("14b-guardados-dia", false)
+    private fun pantallaGuardados(nombre: String, oscuro: Boolean) {
         preparar()
         co.saerling.rutas.data.MisRutas.iniciar(RuntimeEnvironment.getApplication())
         val s = co.saerling.rutas.data.Stop("7107", "Universidad Nacional", "station", 4.637, -74.079)
         if (!co.saerling.rutas.data.Guardados.esParadero(s.id)) co.saerling.rutas.data.Guardados.alternar(s)
-        capturar("14-guardados") { RutasApp(almacen, Pestana.Guardados) }
+        capturar(nombre, oscuro) { RutasApp(almacen, Pestana.Guardados) }
     }
     @Test fun tarjeta() = capturar("12-tarjeta") { RutasApp(almacen, capaInicial = Capa.Tarjeta) }
     @Test fun tarjetaLeida() {
@@ -184,6 +188,10 @@ class CapturasTest {
     @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun guiaEsperando() = guiado("48-guia-esperando", false) { co.saerling.rutas.data.Guia.Esperando }
     @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun guiaEnBus() = guiado("49-guia-bus", false) { v -> co.saerling.rutas.data.Guia.EnBus(v.legs.indexOfFirst { l -> l.mode == "transit" }, 2, 6, false, 3, false) }
     @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun guiaEnBusNord() = guiado("50-guia-bus-nord", true) { v -> co.saerling.rutas.data.Guia.EnBus(v.legs.indexOfFirst { l -> l.mode == "transit" }, 2, 6, false, 3, false) }
+    @Test fun tarjetaLeidaDia() {
+        TarjetaPrueba.dato = co.saerling.rutas.data.TuLlave.Tarjeta("1010000012345678", 12400, emptyList())
+        try { capturar("43b-tarjeta-leida-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Tarjeta) } } finally { TarjetaPrueba.dato = null }
+    }
     @Test fun tarjetaDia() = capturar("43-tarjeta-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Tarjeta) }
     @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun ajustesDia() = capturar("44-ajustes-dia", oscuro = false) { RutasApp(almacen, Pestana.Ajustes) }
     @Test fun bibliotecaDia() = capturar("45-biblioteca-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.BibliotecaFx) }
