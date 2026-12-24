@@ -3,7 +3,6 @@
 ## Diciembre de 2026
 - La luz naranja de la portada está ahora detrás de toda la app, de día y de noche, y también en Nord con su azul.
 - Letras, íconos y líneas tienen colores nuevos para leerse bien encima. El mapa es oscuro también de día.
-- El mapa sin conexión ocupa cerca de la mitad: ya no guarda la versión clara.
 - Ícono nuevo: la línea que dobla tres veces, en blanco sobre la luz naranja. También en los avisos y en los atajos.
 - La app abre en una portada con los minutos que le faltan a tu bus. Desliza hacia arriba y ahí sigue Cerca, como siempre.
 - El signo de arriba, en cualquier pestaña, te devuelve a la portada.

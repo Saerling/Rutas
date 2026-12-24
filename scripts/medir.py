@@ -166,18 +166,20 @@ m["tras_pasear"] = memoria()
 # En segundo plano.
 sh("input keyevent 3"); time.sleep(8)
 m["fondo"] = tramo("fondo", uid)
-# Fotos del mapa y la página de día y en Nord (el tema se cambia en sus preferencias).
-prefs = f"/data/data/{PKG}/shared_prefs/rutas.xml"
-for tema, corto in (("CLARO", "dia"), ("NORD", "nord")):
-    sh(f"am force-stop {PKG}"); time.sleep(1)
-    sh(f"[ -f {prefs} ] || (mkdir -p /data/data/{PKG}/shared_prefs; echo '<map></map>' > {prefs})")
-    sh(f"sed -i -e 's#<string name=\"modo_tema\">[^<]*</string>##' -e 's#<map */>#<map></map>#' -e 's#</map>#<string name=\"modo_tema\">{tema}</string></map>#' {prefs}; chown $(stat -c %u:%g /data/data/{PKG}) {prefs}; chmod 660 {prefs}")
-    sh(f"am start -n {PKG}/.MainActivity"); time.sleep(14)
-    tocar("Bajar a la página", intentos=2); time.sleep(6); foto(f"9-{corto}-cerca")
-    if tocar("Ver en el mapa", intentos=1):
-        time.sleep(8); foto(f"9-{corto}-mapa"); sh("input keyevent 4"); time.sleep(2)
 sh("logcat -d -b crash > /sdcard/c.txt")
 with open(f"{salida}/fallos.txt", "w") as f:
     f.write(adb("exec-out", "cat", "/sdcard/c.txt"))
 with open(f"{salida}/medidas.json", "w") as f:
     json.dump(m, f, ensure_ascii=False, indent=1)
+# Al final y solo de la versión nueva: si el emulador se cae aquí, las medidas ya están guardadas.
+if os.path.basename(salida.rstrip("/")) == "despues":
+    # Fotos del mapa y la página de día y en Nord (el tema se cambia en sus preferencias).
+    prefs = f"/data/data/{PKG}/shared_prefs/rutas.xml"
+    for tema, corto in (("CLARO", "dia"), ("NORD", "nord")):
+        sh(f"am force-stop {PKG}"); time.sleep(1)
+        sh(f"[ -f {prefs} ] || (mkdir -p /data/data/{PKG}/shared_prefs; echo '<map></map>' > {prefs})")
+        sh(f"sed -i -e 's#<string name=\"modo_tema\">[^<]*</string>##' -e 's#<map */>#<map></map>#' -e 's#</map>#<string name=\"modo_tema\">{tema}</string></map>#' {prefs}; chown $(stat -c %u:%g /data/data/{PKG}) {prefs}; chmod 660 {prefs}")
+        sh(f"am start -n {PKG}/.MainActivity"); time.sleep(14)
+        tocar("Bajar a la página", intentos=2); time.sleep(6); foto(f"9-{corto}-cerca")
+        if tocar("Ver en el mapa", intentos=1):
+            time.sleep(8); foto(f"9-{corto}-mapa"); sh("input keyevent 4"); time.sleep(2)
