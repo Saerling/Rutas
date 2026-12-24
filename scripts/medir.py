@@ -144,7 +144,7 @@ time.sleep(3); foto("8-mapa-cerrado"); grab.wait(); adb("pull", "/sdcard/v.mp4",
 # La página de una ruta.
 m["abrio_buscar"] = tocar("Buscar", exacto=True)
 time.sleep(3)
-tocar("Paradero, ruta", "paradero o ruta", "Busca", intentos=2); time.sleep(1)
+tocar("K635, B10", "Paradero, ruta", "paradero o ruta", "Busca", intentos=2); time.sleep(1)
 sh("input text B10"); time.sleep(6); foto("3-buscar")
 m["abrio_ruta"] = tocar("Portal Norte", "Troncal")
 time.sleep(15); foto("4-ruta")

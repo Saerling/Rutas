@@ -1151,4 +1151,4 @@ fun TablaFx(cabecera: List<String>, filas: List<List<String>>, modifier: Modifie
 @Composable fun InsigniaBrillo(texto: String, color: Color = Acc) = Box(Modifier.clip(Pildora).background(color.copy(.18f)).padding(horizontal = 10.dp, vertical = 3.dp)) { TextoBrillo(texto, MaterialTheme.typography.labelSmall, base = color, brillo = Color.White) }
 
 /** Blanco o negro, el que se lea mejor sobre [fondo]. */
-fun contraste(fondo: Color): Color = if (fondo.luminance() > .55f) Color(0xFF111114) else Color.White
+fun contraste(fondo: Color): Color = if (fondo.luminance() > .27f) Color(0xFF111114) else Color.White
