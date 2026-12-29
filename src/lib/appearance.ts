@@ -1,4 +1,4 @@
-import Storage from "expo-sqlite/kv-store";
+import Storage from "./kv";
 import { useSyncExternalStore } from "react";
 import { Appearance as Native } from "react-native";
 
@@ -27,6 +27,7 @@ export function useAppearance(): Appearance {
       return () => listeners.delete(l);
     },
     () => current,
+    () => "system",
   );
 }
 
@@ -45,6 +46,7 @@ export function useContrast(): Contrast {
       return () => listeners.delete(l);
     },
     () => contrast,
+    () => "system",
   );
 }
 

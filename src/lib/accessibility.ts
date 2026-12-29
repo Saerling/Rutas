@@ -42,6 +42,7 @@ if (Platform.OS !== "web") {
   AccessibilityInfo.addEventListener("screenReaderChanged", (screenReader: boolean) => set({ screenReader }));
 }
 
+const SERVER = state;
 let merged: Accessibility = state;
 let mergedFrom: [Accessibility, number] = [state, personalization().speed];
 
@@ -63,7 +64,7 @@ export function useAccessibility(): Accessibility {
       listeners.delete(l);
       off();
     };
-  }, snapshot);
+  }, snapshot, () => SERVER);
 }
 
 /** iOS accessibility text sizes start around 1.35x. From there, rows stack instead of squeezing side by side. */

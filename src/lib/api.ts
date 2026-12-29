@@ -99,7 +99,7 @@ const QUIET_MS = 30_000;
  * Says live only while answers keep arriving. Every screen reads `feed.live`, so correcting it here is enough for all of them: the
  * map stops drawing buses, the counts show "–" and the notice says since when there is no live data.
  */
-function useLiveFeed<T extends { feed: Feed }>(query: UseQueryResult<T, Error>, focused: boolean): UseQueryResult<T, Error> {
+function useLiveFeed<T extends { feed: Feed }>(query: UseQueryResult<T, Error>, focused: boolean, enabled: boolean): UseQueryResult<T, Error> {
   const { data, dataUpdatedAt, refetch } = query;
   const [now, setNow] = useState(Date.now);
   const [shownAt, setShownAt] = useState(Date.now);
@@ -110,8 +110,8 @@ function useLiveFeed<T extends { feed: Feed }>(query: UseQueryResult<T, Error>, 
     useCallback(() => {
       setShownAt(Date.now());
       if (first.current) first.current = false;
-      else void refetch();
-    }, [refetch]),
+      else if (enabled) void refetch();
+    }, [refetch, enabled]),
   );
 
   useEffect(() => {
@@ -128,12 +128,12 @@ function useLiveFeed<T extends { feed: Feed }>(query: UseQueryResult<T, Error>, 
 // Only the screen in view asks every few seconds. Screens under it in the stack, and tabs left behind, wait until they are shown again.
 export function useStop(id: string | undefined) {
   const focused = useIsFocused();
-  return useLiveFeed(useQuery({ ...stopQuery(id ?? ""), enabled: !!id, refetchInterval: focused ? LIVE : false }), focused);
+  return useLiveFeed(useQuery({ ...stopQuery(id ?? ""), enabled: !!id, refetchInterval: focused ? LIVE : false }), focused, !!id);
 }
 
 export function useRoute(id: string | undefined) {
   const focused = useIsFocused();
-  return useLiveFeed(useQuery({ ...routeQuery(id ?? ""), enabled: !!id, refetchInterval: focused ? LIVE : false }), focused);
+  return useLiveFeed(useQuery({ ...routeQuery(id ?? ""), enabled: !!id, refetchInterval: focused ? LIVE : false }), focused, !!id);
 }
 
 export async function sendReport(input: ReportInput): Promise<ReportResult> {

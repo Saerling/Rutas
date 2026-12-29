@@ -1,4 +1,4 @@
-import Storage from "expo-sqlite/kv-store";
+import Storage from "./kv";
 import { useSyncExternalStore } from "react";
 
 const KEY = "onboarded.v1";
@@ -12,6 +12,8 @@ export function useOnboarded(): boolean {
       return () => listeners.delete(l);
     },
     () => done,
+    // The server can't know: it answers with the page that was asked for, and the phone sends newcomers to the welcome.
+    () => true,
   );
 }
 

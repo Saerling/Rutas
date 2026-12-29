@@ -1,5 +1,5 @@
 import * as Application from "expo-application";
-import Storage from "expo-sqlite/kv-store";
+import Storage from "./kv";
 import { useEffect } from "react";
 import { Alert, Linking, Platform } from "react-native";
 

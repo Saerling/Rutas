@@ -1,4 +1,4 @@
-import Storage from "expo-sqlite/kv-store";
+import Storage from "./kv";
 import { useSyncExternalStore } from "react";
 
 /**
@@ -46,7 +46,7 @@ export function subscribePersonalization(listener: () => void) {
 }
 
 export function usePersonalization(): Personalization {
-  return useSyncExternalStore(subscribePersonalization, () => current);
+  return useSyncExternalStore(subscribePersonalization, () => current, () => DEFAULTS);
 }
 
 export function setPersonalization(patch: Partial<Personalization>) {

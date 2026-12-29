@@ -84,7 +84,8 @@ export default function Settings() {
       t.personalize.speed,
       t.personalize.intro,
     ],
-    offline: [t.settings.offline.title, t.settings.offline.body],
+    // The browser has no map to download, so the section stays out there.
+    offline: process.env.EXPO_OS === "web" ? [] : [t.settings.offline.title, t.settings.offline.body],
     general: [
       t.settings.general,
       t.about.language.label,
@@ -93,7 +94,7 @@ export default function Settings() {
     app: [t.settings.app, t.updates.check, t.about.code, t.about.privacy],
   };
   const shows = (key: keyof typeof words) =>
-    !query || words[key].some((w) => fold(w).includes(query));
+    words[key].length > 0 && (!query || words[key].some((w) => fold(w).includes(query)));
   const none =
     !!query && !(Object.keys(words) as (keyof typeof words)[]).some(shows);
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import * as Location from "expo-location";
-import Storage from "expo-sqlite/kv-store";
+import Storage from "./kv";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { metresBetween } from "@/transit/path";
@@ -98,6 +98,7 @@ export interface MyPlace extends Place {
 
 const KEY = "places.v1";
 const listeners = new Set<() => void>();
+const NONE: MyPlace[] = [];
 
 function read(): MyPlace[] {
   try {
@@ -122,6 +123,7 @@ export function useMyPlaces(): MyPlace[] {
       return () => listeners.delete(l);
     },
     () => snapshot,
+    () => NONE,
   );
 }
 

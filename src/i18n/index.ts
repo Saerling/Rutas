@@ -1,6 +1,7 @@
 import { getLocales } from "expo-localization";
-import Storage from "expo-sqlite/kv-store";
 import { useSyncExternalStore } from "react";
+
+import Storage from "@/lib/kv";
 
 import { de } from "./de";
 import { en } from "./en";
@@ -59,12 +60,12 @@ export function setLanguage(value: LanguageChoice) {
 
 /** What the rider picked in Paradero, or "system" to follow the phone. */
 export function useLanguageChoice(): LanguageChoice {
-  return useSyncExternalStore(subscribe, () => choice);
+  return useSyncExternalStore(subscribe, () => choice, () => "system");
 }
 
 /** The language on screen right now. */
 export function useLanguage(): Language {
-  return useSyncExternalStore(subscribe, () => language);
+  return useSyncExternalStore(subscribe, () => language, () => "es");
 }
 
 /** The words for the language on screen. Screens re-render when it changes. */

@@ -45,7 +45,8 @@ export function widgetProps(
 export function useWidgetSync() {
   const t = useT();
   const first = useSaved().find((s): s is SavedStop => s.type === "stop");
-  const { data } = useStop(first?.id);
+  // There is no widget in the browser, so nothing is asked for it there.
+  const { data } = useStop(process.env.EXPO_OS === "web" ? undefined : first?.id);
   const name = first ? (first.nickname ?? first.name) : null;
 
   useEffect(() => {

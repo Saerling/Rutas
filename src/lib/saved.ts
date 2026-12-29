@@ -1,4 +1,4 @@
-import Storage from "expo-sqlite/kv-store";
+import Storage from "./kv";
 import { useSyncExternalStore } from "react";
 
 import type { RouteRef, Stop } from "@/transit/types";
@@ -25,6 +25,7 @@ export type Saved = SavedStop | SavedRoute;
 
 const KEY = "saved.v1";
 const listeners = new Set<() => void>();
+const NONE: Saved[] = [];
 
 function read(): Saved[] {
   try {
@@ -48,11 +49,11 @@ function subscribe(listener: () => void) {
 }
 
 export function useSaved(): Saved[] {
-  return useSyncExternalStore(subscribe, () => snapshot);
+  return useSyncExternalStore(subscribe, () => snapshot, () => NONE);
 }
 
 export function useIsSaved(type: Saved["type"], id: string | undefined): boolean {
-  return useSyncExternalStore(subscribe, () => snapshot.some((s) => s.type === type && s.id === id));
+  return useSyncExternalStore(subscribe, () => snapshot.some((s) => s.type === type && s.id === id), () => false);
 }
 
 export function toggleStop(stop: Stop) {
