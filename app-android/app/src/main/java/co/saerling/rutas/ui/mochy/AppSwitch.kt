@@ -24,11 +24,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
-private val TrackWidth = 52.dp
-private val TrackHeight = 32.dp
+private val TrackWidth = 50.dp
+private val TrackHeight = 30.dp
 private val ThumbSize = 24.dp
 private val ThumbInset = (TrackHeight - ThumbSize) / 2
-private val Grey = Color(0xFF8E8E93)
 
 @Composable
 fun AppSwitch(
@@ -43,23 +42,23 @@ fun AppSwitch(
     val animSpec = tween<Color>(150)
 
     val trackColor by animateColorAsState(
-        targetValue = if (checked) Grey.copy(alpha = alpha) else Color.Transparent,
+        targetValue = (if (checked) co.saerling.rutas.ui.LectorColors.Text else co.saerling.rutas.ui.LectorColors.CardHigh).copy(alpha = alpha),
         animationSpec = animSpec,
         label = "trackColor"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (checked) Color.Transparent else Grey.copy(alpha = 0.45f * alpha),
+        targetValue = if (checked) Color.Transparent else co.saerling.rutas.ui.LectorColors.Tenue.copy(alpha = 0.45f * alpha),
         animationSpec = animSpec,
         label = "borderColor"
     )
     val thumbColor by animateColorAsState(
-        targetValue = if (checked) Color.White.copy(alpha = alpha) else Grey.copy(alpha = alpha),
+        targetValue = (if (checked) co.saerling.rutas.ui.LectorColors.Bg else if (co.saerling.rutas.ui.TemaActual.oscuro) Color(0xFFD9D8D4) else Color.White).copy(alpha = alpha),
         animationSpec = animSpec,
         label = "thumbColor"
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) TrackWidth - ThumbSize - ThumbInset else ThumbInset,
-        animationSpec = tween(150),
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = .7f, stiffness = 700f),
         label = "thumbOffset"
     )
 

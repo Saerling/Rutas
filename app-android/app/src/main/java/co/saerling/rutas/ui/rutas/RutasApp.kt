@@ -27,7 +27,7 @@ import co.saerling.rutas.ui.*
 import co.saerling.rutas.fx.fx
 import co.saerling.rutas.fx.noise
 
-/** Las cinco pestañas. Ajustes queda en la esquina, como en Shiori. */
+/** Las cinco pestañas de la barra. Buscar no es una pantalla: es la lupa de al lado, que se estira ([BarraConLupa]). */
 enum class Pestana(val label: String, val activo: ImageVector, val apagado: ImageVector) {
     Cerca("Cerca", Icons.Rounded.NearMe, Icons.Outlined.NearMe),
     Ir("Ir", Icons.Rounded.Directions, Icons.Outlined.Directions),
@@ -44,7 +44,8 @@ enum class Pestana(val label: String, val activo: ImageVector, val apagado: Imag
  */
 @Composable
 fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Capa? = null) {
-    var pestana by rememberSaveable { mutableStateOf(inicial) }
+    var pestana by rememberSaveable { mutableStateOf(if (inicial == Pestana.Buscar) Pestana.Cerca else inicial) }
+    remember { Busqueda.abierta = inicial == Pestana.Buscar }
     val pila = remember { mutableStateListOf<Capa>().apply { capaInicial?.let { add(it) } } }
     val abrir: (Capa) -> Unit = { c -> if (c == Capa.IrA) { pila.clear(); pestana = Pestana.Ir } else pila.add(c) }
     val volver: () -> Unit = { if (pila.isNotEmpty()) pila.removeAt(pila.lastIndex) }
@@ -83,18 +84,16 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
             }
         }
     }
-    // El signo de arriba, en cualquier pestaña: a Cerca, que sube a su portada (MapaConPagina).
-    LaunchedEffect(PortadaRutas.pedido) { if (PortadaRutas.pedido == PortadaRutas.Pedido.SUBIR) pestana = Pestana.Cerca }
     // El bus elegido en la tarjeta de abordaje: vive aquí, fuera de la tarjeta animada, para que «¿Dónde te bajas?» no
     // se cierre solo si la detección cambia mientras eliges.
     var busElegido by remember { mutableStateOf<co.saerling.rutas.data.Bus?>(null) }
     BackHandler(pila.isNotEmpty()) { volver() }
-    BackHandler(pila.isEmpty() && pestana != Pestana.Cerca) { pestana = Pestana.Cerca }
+    BackHandler(pila.isEmpty() && !Busqueda.abierta && pestana != Pestana.Cerca) { pestana = Pestana.Cerca }
 
     val abierta = pila.isNotEmpty()
     // Con una página encima (salvo IrA, que no dibuja nada) el mapa y el fondo vivo quedan tapados: se pausan.
     val tapado = pila.lastOrNull().let { it != null && it != Capa.IrA }
-    SideEffect { TapaMapa.activa = tapado; PortadaRutas.enCerca = pestana == Pestana.Cerca }
+    SideEffect { TapaMapa.activa = tapado }
     val retroceso = remember { Animatable(0f) }
     LaunchedEffect(abierta) {
         if (abierta) retroceso.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 150f, visibilityThreshold = 0.001f))
@@ -118,10 +117,8 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
 
     val capa = pila.lastOrNull()
     val pasoCapas = androidx.compose.animation.core.updateTransition(capa, label = "capas")
-    LuzPaginas.Preparar()
-    // Una sola luz quieta detrás de todas las pestañas. Con una página encima (que trae la suya) no se dibuja, salvo mientras cambian.
-    Box(Modifier.fillMaxSize().onSizeChanged { LuzPaginas.alto = it.height.toFloat() }) {
-        Box(Modifier.fillMaxSize().raizCristal(CristalApp).fondoLuz { !(tapado && !pasoCapas.isRunning && retroceso.value >= 0.999f && GestoAtras.progreso <= 0f) }) {
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().raizCristal(CristalApp).background(LectorColors.Bg)) {
             FondoVivo(Aspecto.fondo, Modifier.fillMaxSize(), fijo = tapado || pestana == Pestana.Cerca, acento = androidx.compose.material3.MaterialTheme.colorScheme.primary)
             AnimatedContent(
                 targetState = pestana, label = "pestanas",
@@ -146,12 +143,27 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                     when (p) {
                         Pestana.Cerca -> CercaScreen(abrir)
                         Pestana.Ir -> IrScreen(abrir)
-                        Pestana.Buscar -> BuscarScreen(abrir)
+                        Pestana.Buscar -> Unit
                         Pestana.Guardados -> GuardadosScreen(abrir)
                         Pestana.Modelo -> ModeloScreen(null)
                         Pestana.Ajustes -> AjustesScreen(abrir)
                     }
                 }
+            }
+        }
+
+        // Con el mapa de Cerca abierto la barra se va: el mapa llena la pantalla, y se cierra con su esfera o «atrás».
+        val mapaAbierto = MapaAbierto.enCerca && pestana == Pestana.Cerca
+        val piso by androidx.compose.animation.core.animateDpAsState(if (mapaAbierto) 12.dp else SobreBarra, label = "piso")
+        // Las pestañas en una píldora y la lupa al lado. Va debajo de lo que flota sobre la barra.
+        AnimatedVisibility(
+            visible = !abierta && !mapaAbierto, modifier = Modifier.matchParentSize(),
+            enter = slideInVertically(tween(260, easing = EnfasisEasing)) { it / 8 } + fadeIn(tween(240)),
+            exit = slideOutVertically(tween(200)) { it / 8 } + fadeOut(tween(160)),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                val enBarra = remember { Pestana.entries.filter { it != Pestana.Buscar } }
+                BarraConLupa(enBarra, pestana, { if (it == pestana) TocarPestana.otraVez++ else pestana = it }, abrir, dentro = Modifier.fx("noise") { noise(.07f) })
             }
         }
 
@@ -180,6 +192,7 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
                     Capa.Novedades -> NovedadesScreen(abrir, volver)
                     Capa.Vias -> ViasScreen(abrir, volver)
                     Capa.Modelo -> ModeloScreen(volver)
+                    Capa.MapaOffline -> MapaOfflineScreen(volver)
                     Capa.IrA -> Unit
                 } }
             }
@@ -191,42 +204,25 @@ fun RutasApp(almacen: Almacen, inicial: Pestana = Pestana.Cerca, capaInicial: Ca
         LaunchedEffect(flota) { if (!flota) SobreBarraFlota.alto = 0.dp }
         // ¿En qué bus vas? (detección con el GPS y los buses en vivo), encima de la barra.
         AnimatedVisibility(
-            visible = !abierta && co.saerling.rutas.data.GuiaViaje.viaje == null && pregunta,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = SobreBarra),
+            visible = !abierta && !Busqueda.abierta && co.saerling.rutas.data.GuiaViaje.viaje == null && pregunta,
+            modifier = Modifier.entra(4).align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = piso),
             enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
         ) { Box(medirFlota) { TarjetaAbordaje { busElegido = it } } }
         busElegido?.let { b -> DondeTeBajas(b) { busElegido = null } }
         // Viaje en curso: siempre a un toque, encima de la barra (como la navegación de Google Maps o Moovit).
         val enViaje = co.saerling.rutas.data.GuiaViaje.viaje
         AnimatedVisibility(
-            visible = enViaje != null && !abierta,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = SobreBarra),
+            visible = enViaje != null && !abierta && !Busqueda.abierta,
+            modifier = Modifier.entra(4).align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = piso),
             enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
         ) { enViaje?.let { v -> Box(medirFlota) { BarraViajeEnCurso(v) { pila.add(Capa.Viaje(v)) } } } }
-        AnimatedVisibility(
-            visible = !abierta,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(tween(260, easing = EnfasisEasing)) { it } + fadeIn(tween(240)),
-            exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(160)),
-        ) {
-            // Las pestañas en una píldora y Buscar en su esfera al lado, a 12 de los bordes.
-            val enBarra = remember { Pestana.entries.filter { it != Pestana.Buscar } }
-            val luz = luzDeBarra()
-            Row(
-                // Al abrir la app sube cuando la luz ya se encendió.
-                Modifier.graphicsLayer { val v = ((ArranqueRevelado.valor - .55f) / .45f).coerceIn(0f, 1f); alpha = v; translationY = (1f - v) * 24.dp.toPx() }
-                    .navigationBarsPadding().padding(horizontal = BordeFlotante).padding(bottom = BordeFlotante).widthIn(max = 520.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BarraRutas(enBarra, enBarra.indexOf(pestana), { if (it == pestana && it == Pestana.Cerca) PortadaRutas.pedido = PortadaRutas.Pedido.ALTERNAR else pestana = it }, luz, Modifier.weight(1f), dentro = Modifier.fx("noise") { noise(.07f) })
-                Spacer(Modifier.width(8.dp))
-                EsferaBarra(Pestana.Buscar, pestana == Pestana.Buscar, { pestana = Pestana.Buscar }, luz)
-            }
-        }
         AvisosHost(Modifier.align(Alignment.TopCenter))
     }
 }
 
+
+/** Tocar la pestaña en la que ya estás sube al comienzo. */
+object TocarPestana { var otraVez by androidx.compose.runtime.mutableIntStateOf(0) }
 
 /** Lo que pidió un atajo del ícono; RutasApp lo atiende y lo borra. */
 object Atajo {
@@ -269,7 +265,7 @@ private fun BarraViajeEnCurso(v: co.saerling.rutas.data.Itinerary, abrir: () -> 
         PuntoVivo()
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            androidx.compose.material3.Text(titulo, style = LectorType.Section.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            androidx.compose.material3.Text(titulo, style = LectorType.Fila.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             androidx.compose.material3.Text(detalle, style = LectorType.Label, color = LectorColors.Muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         androidx.compose.material3.Icon(Icons.Rounded.ChevronRight, "Ver mi viaje", tint = LectorColors.Muted)

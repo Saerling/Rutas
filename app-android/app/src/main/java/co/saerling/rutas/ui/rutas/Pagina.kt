@@ -9,7 +9,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,13 +29,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -51,67 +50,73 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import co.saerling.rutas.data.Ubicacion
 import co.saerling.rutas.ui.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
-/** Medidas de lo que flota (filosofía de diseño): separación de los bordes, esferas de 48 y barra de 52. */
-val BordeFlotante = 12.dp
-val AltoBarra = 52.dp
+/** Medidas de lo que flota: 14 de los bordes, barra de 54 y esferas de 42 que se tocan en 48. */
+val BordeFlotante = 14.dp
+val AltoBarra = 54.dp
+val BordeBarra = 18.dp
 /** Dónde empieza lo que va encima de la barra de pestañas. */
-val SobreBarra = AltoBarra + BordeFlotante * 2
+val SobreBarra = AltoBarra + BordeBarra + 10.dp
 
-/** Botón redondo de 48 que flota sobre la página o el mapa, con el ícono de 24. */
+/** Botón redondo de 42 (se toca en 48) con el ícono de 20. [sobreMapa]: de cristal, encima del mapa. */
 @Composable
-fun Esfera(icono: ImageVector, descripcion: String, onClick: () -> Unit, modifier: Modifier = Modifier, tinte: Color = LectorColors.Text, sobreLuz: Boolean = false) {
-    Box(
-        modifier.size(48.dp).clip(CircleShape).background(if (sobreLuz) CristalLuz else LectorColors.Glass).border(1.dp, if (sobreLuz) BordeLuz else LectorColors.GlassBorder, CircleShape)
-            .semantics { role = Role.Button }.pressable(onClick),
-        Alignment.Center,
-    ) { Icon(icono, descripcion, tint = if (sobreLuz) Color.White else tinte, modifier = Modifier.size(24.dp)) }
+fun Esfera(icono: ImageVector, descripcion: String, onClick: () -> Unit, modifier: Modifier = Modifier, tinte: Color = LectorColors.Text, sobreMapa: Boolean = false) {
+    Box(modifier.size(48.dp).semantics { role = Role.Button }.pressable(onClick), Alignment.Center) {
+        Box(
+            Modifier.size(42.dp).clip(CircleShape).background(if (sobreMapa) LectorColors.Glass else LectorColors.Card).border(1.dp, LectorColors.GlassBorder, CircleShape),
+            Alignment.Center,
+        ) { Icon(icono, descripcion, tint = tinte, modifier = Modifier.size(20.dp)) }
+    }
 }
 
-/** El cristal de lo que flota sobre la luz de la portada: blanco muy tenue con su borde. */
-val CristalLuz = Color.White.copy(alpha = 0.15f)
-val BordeLuz = Color.White.copy(alpha = 0.26f)
-
-/** El signo, arriba a la izquierda de cada pestaña: sube a la portada. */
+/** El ícono con su luz, arriba a la izquierda de Cerca: ahí se guarda la portada al entrar, y tocarlo la vuelve a abrir. */
 @Composable
-fun SignoArriba(modifier: Modifier = Modifier) {
+fun IconoPortada(modifier: Modifier = Modifier) {
+    DisposableEffect(Unit) { onDispose { PortadaRutas.icono = null } }
     Box(
-        modifier.size(48.dp).semantics { contentDescription = "Volver a la portada"; role = Role.Button }.pressable { Tacto.tic(); PortadaRutas.pedido = PortadaRutas.Pedido.SUBIR },
+        modifier.size(42.dp).onGloballyPositioned { c -> PortadaRutas.icono = c.boundsInRoot().takeIf { it.height > 0f && it.width > 0f } }
+            .semantics { contentDescription = "Volver a la portada"; role = Role.Button }.pressable { Tacto.tic(); PortadaRutas.abrir(PortadaRutas.Motivo.SIGNO) },
         Alignment.Center,
     ) { LogoApp(Modifier.clearAndSetSemantics { }) }
 }
 
-/** El título de la página, plegado en una píldora de cristal mate entre las esferas cuando la página se desliza. */
+/** El título de la página, al centro entre las esferas cuando la página se desliza. Con el mapa abierto, en su píldora de cristal. */
 @Composable
-fun TituloPlegado(titulo: String, visible: Boolean, modifier: Modifier = Modifier) {
-    AnimatedVisibility(
-        visible, modifier,
-        enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 }, exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 3 },
-    ) {
-        Box(Modifier.height(48.dp).clip(CircleShape).background(LectorColors.Glass).border(1.dp, LectorColors.GlassBorder, CircleShape).padding(horizontal = 18.dp), Alignment.Center) {
-            Text(titulo, style = LectorType.Serif.copy(fontSize = 19.sp, lineHeight = 23.sp), color = LectorColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+fun TituloPlegado(titulo: String, visible: Boolean, modifier: Modifier = Modifier, enPildora: Boolean = false) {
+    AnimatedVisibility(visible, modifier, enter = fadeIn(tween(200)), exit = fadeOut(tween(140))) {
+        Box((if (enPildora) Modifier.clip(CircleShape).background(LectorColors.Glass).border(1.dp, LectorColors.GlassBorder, CircleShape).padding(horizontal = 18.dp) else Modifier).height(42.dp), Alignment.Center) {
+            Text(titulo, style = LectorType.Fila.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** Bajo la barra de estado, lo que se desliza se deshace en la luz: no se monta con la hora ni la batería. */
+/** Arriba, lo que se desliza se deshace en el fondo: no se monta con la hora ni la batería. */
 @Composable
 fun VeloEstado(visible: Boolean, modifier: Modifier = Modifier, extra: Dp = 14.dp) {
     val alfa = androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f, tween(180), label = "velo")
-    Box(
-        modifier.fillMaxWidth().graphicsLayer { alpha = alfa.value; compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawBehind {
-            if (alfa.value <= 0f) return@drawBehind
-            with(LuzPaginas) { dibujar(alto) }
-            drawRect(Brush.verticalGradient(0f to Color.Black, .5f to Color.Black.copy(alpha = .9f), 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
-        }.statusBarsPadding().height(extra),
+    val fondo = LectorColors.Bg
+    Box(modifier.fillMaxWidth().graphicsLayer { alpha = alfa.value }.background(Brush.verticalGradient(0f to fondo, .72f to fondo.copy(alpha = .94f), 1f to fondo.copy(alpha = 0f))).statusBarsPadding().height(extra))
+}
+
+/** Abajo, el fondo sube tras lo que flota (la barra o los botones de la página). */
+@Composable
+fun VeloAbajo(modifier: Modifier = Modifier, alto: Dp = 100.dp) {
+    val fondo = LectorColors.Bg
+    Box(modifier.fillMaxWidth().background(Brush.verticalGradient(0f to fondo.copy(alpha = 0f), .74f to fondo.copy(alpha = .96f), 1f to fondo)).navigationBarsPadding().height(alto))
+}
+
+/** Los botones de una página, siempre a la mano abajo (en vez de una hoja que sube). */
+@Composable
+fun BoxScope.PieDePagina(contenido: @Composable RowScope.() -> Unit) {
+    VeloAbajo(Modifier.align(Alignment.BottomCenter))
+    Row(
+        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = Margen).padding(bottom = 18.dp).widthIn(max = 520.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = contenido,
     )
 }
+/** Lo que ocupa [PieDePagina] al final de la lista. */
+val FinPie = 104.dp
 
 /**
  * Lo que el mapa sabe de la página que lo contiene: si se ve (fuera de pantalla su motor se detiene) y si está en su
@@ -133,23 +138,21 @@ class EstadoPagina(grande: MutableState<Boolean>, val lista: LazyListState) {
 }
 
 @Composable
-fun rememberEstadoPagina(conPortada: Boolean = false): EstadoPagina {
+fun rememberEstadoPagina(): EstadoPagina {
     val grande = rememberSaveable { mutableStateOf(ModoPrueba.mapaAbierto) }
-    val lista = rememberLazyListState(if (conPortada && ModoPrueba.enPagina) 1 else 0, if (conPortada && ModoPrueba.enPagina) with(LocalDensity.current) { PasaBorde.roundToPx() } else 0)
+    val lista = rememberLazyListState()
     return remember(grande, lista) { EstadoPagina(grande, lista) }
 }
 
 private const val HUECO_MAPA = "hueco-mapa"
-/** Cuánto se acerca la página al pie de la portada, y cuánto de su comienzo queda por encima del borde al bajar a ella. */
-private val AsomaPagina = 40.dp
-private val PasaBorde = 30.dp
-private val AltoTarjetaMapa = 232.dp
-private val RadioTarjeta = 20.dp
+private val RadioMapa = 22.dp
+/** El aire entre la tarjeta y su mapa. */
+private val MarcoMapa = 6.dp
 
 /**
- * Una página que se desliza, con su mapa en una tarjeta. Tocar la tarjeta la hace crecer ahí mismo hasta llenar la
- * pantalla (es el mismo mapa: conserva el lugar, el zoom y los buses) y la esfera de cerrar o «atrás» la devuelve a su
- * sitio. Con la tarjeta fuera de pantalla el mapa se detiene.
+ * Una página que se desliza, con su mapa en una tarjeta y, unido a él, lo más importante ([bajoMapa]). Tocar el mapa lo
+ * hace crecer ahí mismo hasta llenar la pantalla (es el mismo mapa: conserva el lugar, el zoom y los buses) y la esfera
+ * de cerrar o «atrás» lo devuelve a su sitio. Con la tarjeta fuera de pantalla el mapa se detiene.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -162,25 +165,25 @@ fun MapaConPagina(
     estado: EstadoPagina = rememberEstadoPagina(),
     onBack: (() -> Unit)? = null,
     acciones: (@Composable RowScope.() -> Unit)? = null,
-    /** Tarjeta sobre el mapa abierto (el bus que tocaste). */
+    /** Lo que va unido al mapa, en su misma tarjeta. */
+    bajoMapa: (@Composable ColumnScope.() -> Unit)? = null,
+    altoMapa: Dp = 186.dp,
+    /** Los botones de la página, fijos abajo. */
+    pie: (@Composable RowScope.() -> Unit)? = null,
+    /** Tarjeta sobre el mapa abierto (el bus que tocaste, la guía del viaje). */
     fijo: (@Composable () -> Unit)? = null,
-    /** La tarjeta de [fijo] se queda arriba también en la página (la guía del viaje). */
-    fijoSiempre: Boolean = false,
     /** Controles sobre el mapa abierto: capas, buscar en esta zona. */
     sobreMapa: (@Composable ColumnScope.() -> Unit)? = null,
+    /** Al pie del mapa abierto: lo que sigue a la mano. */
+    pieMapa: (@Composable () -> Unit)? = null,
     finLista: Dp = 48.dp,
     /** Lo que tapa la barra de pestañas abajo (en Cerca). */
     margenAbajo: Dp = 0.dp,
-    /** La portada de Cerca: llena la pantalla y la página empieza justo debajo. */
-    portada: DatoPortada? = null,
 ) {
     val lista = estado.lista
-    /** Los elementos de la lista que van antes de la página. */
-    val ini = if (portada != null) 1 else 0
     val grande = estado.mapaGrande
     val densidad = LocalDensity.current
     var pedido by remember { mutableIntStateOf(0) }
-    var altoFijo by remember { mutableIntStateOf(0) }
     val abre = remember { Animatable(if (grande) 1f else 0f) }
     // Cerrado, el mapa se dibuja del tamaño de la tarjeta (la cuarta parte de los puntos); solo abierto llena la pantalla.
     val chico = remember { mutableStateOf(!grande) }
@@ -192,71 +195,45 @@ fun MapaConPagina(
     }
     // Solo la página visible: la de Cerca sigue compuesta bajo las demás y no debe ganarles el «atrás».
     BackHandler(grande && (onBack != null || !TapaMapa.activa)) { estado.mapaGrande = false }
-    val desplazado by remember(lista, ini) { derivedStateOf { val i = lista.firstVisibleItemIndex - ini; i > 1 || (i == 1 && lista.firstVisibleItemScrollOffset > 40) || (i == 0 && lista.firstVisibleItemScrollOffset > 160) } }
+    val desplazado by remember(lista) { derivedStateOf { lista.firstVisibleItemIndex > 0 || lista.firstVisibleItemScrollOffset > 46 * densidad.density } }
 
-    // Una página que se abre encima lleva su luz (así tapa lo de abajo); la pestaña va sobre la de RutasApp.
-    BoxWithConstraints(Modifier.fillMaxSize().then(if (onBack != null) Modifier.fondoLuz() else Modifier)) {
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (onBack != null) Modifier.background(LectorColors.Bg) else Modifier)) {
         val anchoPx = constraints.maxWidth
         val altoPx = constraints.maxHeight
-        val margenPx = with(densidad) { Margen.roundToPx() }
-        val tarjetaPx = with(densidad) { AltoTarjetaMapa.roundToPx() }
-        /** Dónde va la tarjeta del mapa dentro de la página; null si quedó fuera de pantalla. */
-        val hueco = remember(lista) { derivedStateOf { lista.layoutInfo.visibleItemsInfo.firstOrNull { it.key == HUECO_MAPA }?.offset } }
-        val calentando = remember { mutableStateOf(ini > 0) }
-        val aLaVista = remember(lista) { derivedStateOf { abre.value > 0f || hueco.value != null || calentando.value || lista.layoutInfo.totalItemsCount == 0 } }
+        val margenPx = with(densidad) { (Margen + MarcoMapa).roundToPx() }
+        val marcoPx = with(densidad) { MarcoMapa.roundToPx() }
+        val tarjetaPx = with(densidad) { altoMapa.roundToPx() }
+        /** Dónde va el mapa dentro de la página; null si su tarjeta quedó fuera de pantalla. */
+        val hueco = remember(lista) { derivedStateOf { lista.layoutInfo.visibleItemsInfo.firstOrNull { it.key == HUECO_MAPA }?.let { it.offset + marcoPx } } }
+        val aLaVista = remember(lista, tarjetaPx) { derivedStateOf { abre.value > 0f || hueco.value?.let { it + tarjetaPx > 0 } == true || lista.layoutInfo.totalItemsCount == 0 } }
         val enTarjeta = remember { derivedStateOf { abre.value < 0.5f } }
-        val altoPortadaPx = altoPx - with(densidad) { AsomaPagina.roundToPx() }
-        /** Cuánto ha subido la página sobre la portada, de 0 a 1. */
-        val avance = remember(lista, ini, altoPx) { derivedStateOf { if (ini == 0 || lista.firstVisibleItemIndex > 0) 1f else (lista.firstVisibleItemScrollOffset / (altoPx * .78f)).coerceIn(0f, 1f) } }
-        // Con la portada delante, el mapa se crea cuando ya se encendió y se deja cargar un momento: al bajar ya está listo.
-        var creado by remember { mutableStateOf(ini == 0 || grande) }
-        if (ini > 0) LaunchedEffect(Unit) {
-            if (!creado) { withTimeoutOrNull(1_600) { snapshotFlow { avance.value > .02f }.first { it } }; creado = true }
-            delay(6_000); calentando.value = false
-        }
-        val entorno = remember(altoPx, anchoPx) { EntornoMapa(aLaVista, enTarjeta, (altoPx - tarjetaPx) / 2, margenPx, chico) }
+        // Al abrir la app, el mapa se crea cuando la luz ya se encendió: así no le quita cuadros.
+        var creado by remember { mutableStateOf(!PortadaRutas.llena || grande) }
+        if (!creado) LaunchedEffect(Unit) { snapshotFlow { ArranqueRevelado.valor >= 1f }.first { it }; creado = true }
+        val entorno = remember(altoPx, anchoPx, tarjetaPx) { EntornoMapa(aLaVista, enTarjeta, (altoPx - tarjetaPx) / 2, margenPx, chico) }
 
-        if (portada != null) {
-            /** La luz llena la pantalla: la barra y los íconos del sistema van en blanco. */
-            val sobreLuz by remember(avance) { derivedStateOf { avance.value < .86f } }
-            val fijarLuz = sobreLuz && !grande && !TapaMapa.activa
-            SideEffect { PortadaRutas.sobreLuz = fijarLuz; PortadaRutas.dato = portada.copy(alTocar = null) }
-            DisposableEffect(Unit) { onDispose { PortadaRutas.sobreLuz = false } }
-            val viva by remember(avance) { derivedStateOf { avance.value < .6f && !TapaMapa.activa } }
-            Portada(portada, { avance.value }, viva && !grande, Modifier.graphicsLayer { alpha = if (avance.value >= 1f) 0f else 1f }, abajo = SobreBarraFlota.alto)
-            Encaje(estado, altoPortadaPx, with(densidad) { PasaBorde.toPx() })
-        }
-
-        // Sin el estirón del final de la lista: la tarjeta del mapa va por encima de ella y se separarían.
+        // Sin el estirón del final de la lista: el mapa va por encima de ella y se separarían.
         CompositionLocalProvider(androidx.compose.foundation.LocalOverscrollConfiguration provides null) {
-            val alcance = rememberCoroutineScope()
-            LazyColumn(Modifier.fillMaxSize(), state = lista, contentPadding = PaddingValues(bottom = finLista)) {
-                if (portada != null) item("portada") {
-                    val abajo = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    ToquesPortada(portada, with(densidad) { anchoPx.toDp() }, with(densidad) { altoPx.toDp() }, with(densidad) { altoPortadaPx.toDp() }, { avance.value },
-                        { alcance.launch { lista.irAPagina(altoPortadaPx, with(densidad) { PasaBorde.toPx() }) } }, sobreBarra = margenAbajo + BordeFlotante + 4.dp + abajo - AsomaPagina, abajo = SobreBarraFlota.alto)
-                }
-                item("arriba") {
-                    Column {
-                        Spacer(Modifier.statusBarsPadding().height(if (portada != null) PasaBorde + 72.dp else if (onBack != null || acciones != null) 48.dp + 24.dp else 24.dp))
-                        if (fijoSiempre) Spacer(Modifier.height(with(densidad) { altoFijo.toDp() }))
+            LazyColumn(Modifier.fillMaxSize(), state = lista, contentPadding = PaddingValues(bottom = if (pie != null) FinPie + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else finLista)) {
+                item("arriba") { Spacer(Modifier.statusBarsPadding().height(if (onBack != null) 58.dp else 10.dp)) }
+                cabecera()
+                item(HUECO_MAPA) {
+                    Column(Modifier.entra(2).padding(horizontal = Margen).fillMaxWidth().papel(28.dp).padding(MarcoMapa)) {
+                        Spacer(Modifier.height(altoMapa))
+                        bajoMapa?.invoke(this)
                     }
                 }
-                cabecera()
-                item(HUECO_MAPA) { Spacer(Modifier.fillMaxWidth().height(AltoTarjetaMapa)) }
                 contenido()
-                // En pantallas muy altas (tableta) y con poco que mostrar, la página igual alcanza a tapar la portada.
-                if (portada != null) item("relleno") { Spacer(Modifier.height((with(densidad) { altoPx.toDp() } - 900.dp).coerceAtLeast(0.dp))) }
             }
         }
 
         Box(
-            Modifier.layout { medible, _ ->
+            Modifier.entra(2).layout { medible, _ ->
                 val f = abre.value.coerceIn(0f, 1f)
                 val p = medible.measure(Constraints.fixed(lerp(anchoPx - margenPx * 2, anchoPx, f), lerp(tarjetaPx, altoPx, f)))
                 layout(anchoPx, altoPx) { p.place(lerp(margenPx, 0, f), lerp(hueco.value ?: (-tarjetaPx * 2), 0, f)) }
             }.graphicsLayer {
-                shape = RoundedCornerShape(RadioTarjeta.toPx() * (1f - abre.value.coerceIn(0f, 1f)))
+                shape = RoundedCornerShape(RadioMapa.toPx() * (1f - abre.value.coerceIn(0f, 1f)))
                 clip = true
             },
         ) {
@@ -268,102 +245,49 @@ fun MapaConPagina(
                 layout(c.maxWidth, c.maxHeight) { p.place((c.maxWidth - w) / 2, (c.maxHeight - h) / 2) }
             }) { if (creado || grande) CompositionLocalProvider(LocalEntornoMapa provides entorno) { mapa(pedido) } else Box(Modifier.fillMaxSize().background(LectorColors.CardHigh)) }
             if (!grande) {
-                // La tarjeta entera es un botón; deslizar sobre ella mueve la página, no el mapa.
+                // El mapa entero es un botón; deslizar sobre él mueve la página, no el mapa.
                 Box(
-                    Modifier.matchParentSize().border(1.dp, LectorColors.GlassBorder, RoundedCornerShape(RadioTarjeta))
-                        .scrollable(lista, Orientation.Vertical, reverseDirection = true)
+                    Modifier.matchParentSize().scrollable(lista, Orientation.Vertical, reverseDirection = true)
                         .semantics(mergeDescendants = true) { role = Role.Button }
                         .pressableCon(1f) { Tacto.tic(); estado.verMapa() },
                 ) {
                     Row(
-                        Modifier.align(Alignment.BottomStart).padding(12.dp).height(32.dp).clip(CircleShape).background(LectorColors.Glass)
-                            .border(1.dp, LectorColors.GlassBorder, CircleShape).padding(horizontal = 14.dp),
+                        Modifier.align(Alignment.BottomStart).padding(10.dp).height(36.dp).clip(CircleShape).background(LectorColors.Glass)
+                            .border(1.dp, LectorColors.GlassBorder, CircleShape).padding(start = 12.dp, end = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.OpenInFull, null, tint = LectorColors.Text, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.OpenInFull, null, tint = LectorColors.Text, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Ver en el mapa", style = LectorType.Label, color = LectorColors.Text)
+                        Text("Ver en el mapa", style = LectorType.Fila.copy(fontSize = 14.sp), color = LectorColors.Text)
                     }
                 }
             }
         }
 
-        val enPortada = portada != null && PortadaRutas.sobreLuz
-        VeloEstado(desplazado && !grande, extra = if (onBack != null || acciones != null) 64.dp else 14.dp)
+        // La barra sube tras el contenido de Cerca en RutasApp; en una página, su pie.
+        if (pie != null) AnimatedVisibility(!grande, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) { Box(Modifier.fillMaxWidth()) { PieDePagina(pie) } }
+        VeloEstado(!grande && (desplazado || onBack != null), extra = if (onBack != null) 62.dp else 12.dp)
         Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.graphicsLayer { if (ini > 0) alpha = ((ArranqueRevelado.valor - .55f) / .45f).coerceIn(0f, 1f) }.statusBarsPadding().padding(horizontal = BordeFlotante).padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null || grande) Row(Modifier.statusBarsPadding().padding(horizontal = Margen - 3.dp).padding(top = 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // En la página, volver; con el mapa abierto, cerrarlo. La esfera no cambia de sitio.
-                if (grande) Esfera(Icons.Rounded.Close, "Cerrar el mapa", { Tacto.tic(); estado.mapaGrande = false })
-                else if (onBack != null) Esfera(Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", onBack)
-                else if (portada != null) Box(Modifier.size(48.dp)) {
-                    androidx.compose.animation.AnimatedVisibility(!enPortada, enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.6f), exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.6f)) { SignoArriba() }
-                }
+                if (grande) Esfera(Icons.Rounded.Close, "Cerrar el mapa", { Tacto.tic(); estado.mapaGrande = false }, sobreMapa = true)
+                else if (onBack != null) Esfera(Icons.AutoMirrored.Rounded.ArrowBack, "Volver", onBack)
                 Box(Modifier.weight(1f).padding(horizontal = 8.dp), Alignment.Center) {
-                    if (titulo != null) TituloPlegado(titulo, desplazado || grande)
+                    if (titulo != null) TituloPlegado(titulo, desplazado || grande, enPildora = grande)
                 }
-                if (acciones != null) acciones() else if (grande || onBack != null) Spacer(Modifier.size(48.dp))
+                if (acciones != null) acciones() else Spacer(Modifier.size(48.dp))
             }
-            if (fijo != null && (grande || fijoSiempre)) Box(Modifier.padding(top = 10.dp).onSizeChanged { altoFijo = it.height }) { fijo() }
+            if (fijo != null && grande) Box(Modifier.padding(top = 8.dp)) { fijo() }
             AnimatedVisibility(grande && sobreMapa != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
-                Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { sobreMapa?.invoke(this) }
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) { sobreMapa?.invoke(this) }
             }
         }
-        if (Ubicacion.permiso) AnimatedVisibility(
-            grande, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = BordeFlotante, bottom = BordeFlotante + margenAbajo),
-            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.8f), exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.8f),
-        ) { Esfera(Icons.Rounded.MyLocation, "Ir a mi ubicación", { Tacto.tic(); if (Ubicacion.actual != null) pedido++ else Avisos.mostrar("Todavía no sabemos dónde estás") }) }
-    }
-}
-
-/** Baja de la portada (o de un punto intermedio) al comienzo de la página. */
-private suspend fun LazyListState.irAPagina(altoPortada: Int, pasa: Float) {
-    if (firstVisibleItemIndex > 0) return animateScrollToItem(1, pasa.toInt())
-    val falta = altoPortada + pasa - firstVisibleItemScrollOffset
-    if (Mov.reducido) scrollToItem(1, pasa.toInt()) else animateScrollBy(falta, spring(dampingRatio = 1f, stiffness = 170f, visibilityThreshold = .5f))
-}
-
-/** Sube a la portada desde donde esté la lista. */
-private suspend fun LazyListState.irAPortada() {
-    // Desde muy abajo, primero salta cerca: recorrer toda la lista tardaría.
-    if (firstVisibleItemIndex > 4) scrollToItem(3)
-    if (Mov.reducido) scrollToItem(0) else animateScrollToItem(0)
-}
-
-/**
- * La portada y la página encajan: al soltar entre las dos, sigue hacia donde ibas (con un 15 % basta) y nunca se queda a
- * medias. También atiende lo que piden el signo de arriba y la pestaña Cerca.
- */
-@Composable
-private fun Encaje(estado: EstadoPagina, altoPortada: Int, pasa: Float) {
-    val lista = estado.lista
-    LaunchedEffect(lista, altoPortada) {
-        var enPortada = lista.firstVisibleItemIndex == 0 && lista.firstVisibleItemScrollOffset < altoPortada / 2
-        snapshotFlow { lista.isScrollInProgress }.collect { mueve ->
-            if (mueve) return@collect
-            try {
-                val i = lista.firstVisibleItemIndex; val o = lista.firstVisibleItemScrollOffset
-                if (i == 0 && !lista.canScrollForward) enPortada = false
-                else if (i == 0) {
-                    val aPortada = if (enPortada) o < altoPortada * .15f else o < altoPortada * .85f
-                    enPortada = aPortada
-                    if (aPortada) { if (o > 0) { if (Mov.reducido) lista.scrollToItem(0) else lista.animateScrollToItem(0) } }
-                    else lista.irAPagina(altoPortada, pasa)
-                } else {
-                    enPortada = false
-                    if (i == 1 && o < pasa - 1f) lista.irAPagina(altoPortada, pasa)
-                }
-            } catch (e: CancellationException) {
-                // Un dedo sobre la lista interrumpe el encaje, no a quien lo cuida.
-                kotlin.coroutines.coroutineContext.ensureActive()
-            }
+        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp + margenAbajo).fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            if (Ubicacion.permiso) AnimatedVisibility(
+                grande, Modifier.padding(end = Margen - 3.dp, bottom = 6.dp),
+                enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.8f), exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.8f),
+            ) { Esfera(Icons.Rounded.MyLocation, "Ir a mi ubicación", { Tacto.tic(); if (Ubicacion.actual != null) pedido++ else Avisos.mostrar("Todavía no sabemos dónde estás") }, sobreMapa = true) }
+            if (pieMapa != null) AnimatedVisibility(grande, enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 3 }, exit = fadeOut(tween(120))) { pieMapa() }
         }
-    }
-    val pedido = PortadaRutas.pedido
-    LaunchedEffect(pedido) {
-        if (pedido == null) return@LaunchedEffect
-        val enPortada = lista.firstVisibleItemIndex == 0 && lista.firstVisibleItemScrollOffset < altoPortada / 2
-        // Con el mapa abierto, tocar Cerca lo cierra y deja la página donde estaba.
-        if (estado.mapaGrande && pedido == PortadaRutas.Pedido.ALTERNAR) { estado.mapaGrande = false; PortadaRutas.pedido = null; return@LaunchedEffect }
-        try { if (pedido == PortadaRutas.Pedido.ALTERNAR && enPortada) lista.irAPagina(altoPortada, pasa) else lista.irAPortada() } finally { if (PortadaRutas.pedido == pedido) PortadaRutas.pedido = null }
     }
 }

@@ -70,7 +70,7 @@ import androidx.compose.ui.unit.sp
 
 // ───────────── Cabecera que se pliega (las páginas de ajustes de musicfy) ─────────────
 
-private val MargenPagina = 20.dp
+private val MargenPagina = 16.dp
 private val TamAtras = 40.dp
 private val ArribaCabecera = 16.dp
 private val AltoCabecera = 118.dp
@@ -171,7 +171,7 @@ fun itemAjuste(icon: ImageVector?, titulo: String, detalle: String? = null, onCl
 /** Varias filas de ajustes en una sola tarjeta (SettingsGroup «Grouped» de Mochy), con el margen de las páginas. */
 @Composable
 fun GrupoAjustes(filas: List<SettingsItem>) {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         SettingsGroup(items = filas, style = SettingsGroupStyle.Grouped)
     }
 }
@@ -221,26 +221,16 @@ fun Interruptor(activado: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Mod
     )
 }
 
-/** Título de un grupo de ajustes, como el de SettingsGroup de Mochy (labelLarge en el color de acento). */
+/** Título de un grupo de ajustes: el mismo de las demás partes de la app. */
 @Composable
-fun TituloSeccion(texto: String) {
-    androidx.compose.material3.Text(
-        text = texto,
-        style = AppTypography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp).padding(start = 4.dp, bottom = 8.dp, top = 8.dp + 10.dp),
-    )
-}
+fun TituloSeccion(texto: String) = co.saerling.rutas.ui.rutas.Seccion(texto)
 
 @Composable
 fun Divisor() {
     Spacer(Modifier.height(8.dp))
 }
 
-/**
- * Etiqueta para elegir (filosofía de diseño): píldora de 32 con lados de 14 y letra de 14; se toca en 48. La elegida
- * va rellena, con el color invertido y un visto; [icono] sale mientras no está elegida.
- */
+/** Etiqueta para elegir: píldora de 38, de papel; se toca en 48. La elegida va rellena de tinta. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ChipSel(texto: String, seleccionado: Boolean, icono: ImageVector? = null, sobreMapa: Boolean = false, accion: Boolean = false, onClick: () -> Unit) {
@@ -253,13 +243,11 @@ fun ChipSel(texto: String, seleccionado: Boolean, icono: ImageVector? = null, so
         contentAlignment = androidx.compose.ui.Alignment.Center,
     ) {
         Row(
-            Modifier.height(32.dp).clip(forma).background(fondo).border(1.dp, if (seleccionado) androidx.compose.ui.graphics.Color.Transparent else LectorColors.Linea, forma)
-                .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 600f)).padding(horizontal = 14.dp),
+            Modifier.height(38.dp).clip(forma).background(fondo).border(1.dp, if (seleccionado) androidx.compose.ui.graphics.Color.Transparent else LectorColors.GlassBorder, forma).padding(horizontal = 15.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            val dibujo = if (seleccionado) Icons.Rounded.Check else icono
-            if (dibujo != null) { Icon(dibujo, null, tint = tinta, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)) }
-            androidx.compose.material3.Text(texto, style = LectorType.Body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = tinta, maxLines = 1)
+            if (icono != null) { Icon(icono, null, tint = tinta, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(7.dp)) }
+            androidx.compose.material3.Text(texto, style = LectorType.Body.copy(fontSize = 14.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = tinta, maxLines = 1)
         }
     }
 }

@@ -379,11 +379,12 @@ fun Modifier.ondaAlTocar(color: Color = Color.White): Modifier = composed {
 
 /** Switch (coss ui): pista en píldora y pomo con muelle. */
 @Composable
-fun InterruptorCoss(activado: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+fun InterruptorCoss(activado: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, color: Color = co.saerling.rutas.ui.LectorColors.Text) {
     val x by animateFloatAsState(if (activado) 1f else 0f, spring(dampingRatio = .6f, stiffness = 600f), label = "sw")
-    val pista by animateColorAsState(if (activado) color else Color(0x40808080), label = "pista")
-    Box(modifier.size(44.dp, 26.dp).clip(Pildora).background(pista).then(if (onChange != null) Modifier.clickable(remember { MutableInteractionSource() }, null) { onChange(!activado) } else Modifier).padding(3.dp)) {
-        Box(Modifier.offset { IntOffset((x * 18.dp.toPx()).roundToInt(), 0) }.size(20.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White))
+    val pista by animateColorAsState(if (activado) color else co.saerling.rutas.ui.LectorColors.CardHigh, label = "pista")
+    val pomo by animateColorAsState(if (activado) co.saerling.rutas.ui.LectorColors.Bg else if (co.saerling.rutas.ui.TemaActual.oscuro) Color(0xFFD9D8D4) else Color.White, label = "pomo")
+    Box(modifier.size(50.dp, 30.dp).clip(Pildora).background(pista).then(if (onChange != null) Modifier.clickable(remember { MutableInteractionSource() }, null) { onChange(!activado) } else Modifier).padding(3.dp)) {
+        Box(Modifier.offset { IntOffset((x * 20.dp.toPx()).roundToInt(), 0) }.size(24.dp).shadow(1.dp, CircleShape).clip(CircleShape).background(pomo))
     }
 }
 
@@ -768,8 +769,8 @@ fun SegmentadoDeslizante(opciones: List<String>, sel: Int, onSel: (Int) -> Unit,
     val x by animateFloatAsState(anchos.take(sel).sum(), spring(dampingRatio = .75f, stiffness = 500f), label = "x")
     val w by animateFloatAsState(anchos.getOrElse(sel) { 0f }, spring(dampingRatio = .75f, stiffness = 500f), label = "w")
     val d = LocalDensity.current
-    val fondo = LocalContentColor.current.copy(alpha = .08f)
-    Box(modifier.clip(Pildora).background(fondo).padding(3.dp)) {
+    val fondo = co.saerling.rutas.ui.LectorColors.CardHigh
+    Box(modifier.clip(Pildora).background(fondo).padding(4.dp)) {
         Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.size(with(d) { w.toDp() }, 36.dp).clip(Pildora).background(color))
         Row { opciones.forEachIndexed { i, o -> Box(Modifier.height(36.dp).onSizeChanged { s -> anchos = anchos.toMutableList().also { it[i] = s.width.toFloat() } }.clip(Pildora).selectable(selected = i == sel, role = androidx.compose.ui.semantics.Role.Tab) { onSel(i) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { Text(o, color = if (i == sel) contraste(color) else LocalContentColor.current, style = MaterialTheme.typography.labelLarge) } } }
     }

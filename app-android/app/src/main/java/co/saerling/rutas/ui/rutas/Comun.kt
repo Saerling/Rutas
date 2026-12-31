@@ -26,7 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Accessible
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material3.Icon
@@ -37,7 +37,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,17 +55,17 @@ import co.saerling.rutas.ui.*
 import co.saerling.rutas.ui.mochy.revealOnAppear
 import co.saerling.rutas.fx.pulso
 
-/** Margen lateral de las páginas, el de Mochy. */
-val Margen = 20.dp
+/** Margen lateral de las páginas. */
+val Margen = 16.dp
 /** Espacio libre al final de cada lista para que la barra flotante no tape la última fila. */
-val FinLista @Composable get() = SobreBarra + 28.dp + SobreBarraFlota.alto + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+val FinLista @Composable get() = SobreBarra + 34.dp + SobreBarraFlota.alto + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /** Cuánto ocupa lo que flota sobre la barra de pestañas (el viaje en curso o «¿En qué bus vas?»); 0 si no hay nada. */
 object SobreBarraFlota { var alto by androidx.compose.runtime.mutableStateOf(0.dp) }
 
 /**
- * Página de pestaña como las de Mochy: título grande que se encoge al hacer scroll, contenido en una lista perezosa
- * y cada fila entra con su revelado (fundido y subida) la primera vez que aparece.
+ * Página de lista. En una pestaña ([atras] nulo), el título grande va arriba y se desliza con todo; en una página que se
+ * abre encima, además, la esfera de volver se queda y el título aparece pequeño al centro. [pie]: sus botones, abajo.
  */
 @Composable
 fun PaginaPestana(
@@ -69,93 +74,236 @@ fun PaginaPestana(
     estado: LazyListState = rememberLazyListState(),
     arriba: (@Composable () -> Unit)? = null,
     atras: (() -> Unit)? = null,
+    /** Algo a la derecha del título (en una pestaña) o de la barra de arriba (en una página). */
+    derecha: (@Composable () -> Unit)? = null,
+    /** El detalle bajo el título, cuando no es solo texto. */
+    bajoTitulo: (@Composable () -> Unit)? = null,
+    pie: (@Composable RowScope.() -> Unit)? = null,
     contenido: LazyListScope.() -> Unit,
 ) {
     // derivedStateOf: la página solo se recompone cuando cruza el umbral, no en cada cuadro del scroll.
+    val densidad = androidx.compose.ui.platform.LocalDensity.current.density
     val desplazado by androidx.compose.runtime.remember(estado) {
-        androidx.compose.runtime.derivedStateOf { estado.firstVisibleItemIndex > 0 || estado.firstVisibleItemScrollOffset > 150 }
+        androidx.compose.runtime.derivedStateOf { estado.firstVisibleItemIndex > 0 || estado.firstVisibleItemScrollOffset > 46 * densidad }
     }
-    Box(Modifier.fillMaxSize().then(if (atras != null) Modifier.fondoLuz() else Modifier)) {
-        LazyColumn(state = estado, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = FinLista)) {
+    Box(Modifier.fillMaxSize().then(if (atras != null) Modifier.background(LectorColors.Bg) else Modifier)) {
+        val abajo = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        LazyColumn(state = estado, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (atras == null) FinLista else abajo + if (pie != null) FinPie else 40.dp)) {
             item("titulo") {
-                Column(Modifier.statusBarsPadding().padding(horizontal = Margen).padding(top = 72.dp, bottom = 12.dp)) {
-                    Text(titulo, style = LectorType.Display, color = LectorColors.Text)
-                    if (subtitulo != null) Text(subtitulo, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 2.dp))
+                Row(Modifier.statusBarsPadding().padding(horizontal = Margen).padding(top = if (atras != null) 58.dp else 10.dp, bottom = 14.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(horizontal = 2.dp)) {
+                        Text(titulo, style = LectorType.Display, color = LectorColors.Text, modifier = Modifier.semantics { heading() })
+                        if (bajoTitulo != null) Box(Modifier.padding(top = 3.dp)) { bajoTitulo() }
+                        else if (subtitulo != null) Text(subtitulo, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 3.dp))
+                    }
+                    if (atras == null) derecha?.invoke()
                 }
             }
             if (arriba != null) item("arriba") { arriba() }
             contenido()
         }
-        // Al deslizar, el título se pliega en una píldora de cristal mate arriba; la esfera de volver nunca se va.
-        VeloEstado(desplazado, extra = 64.dp)
-        Row(Modifier.statusBarsPadding().padding(horizontal = BordeFlotante).padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (atras != null) Esfera(Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", atras) else SignoArriba()
+        if (pie != null) PieDePagina(pie)
+        VeloEstado(atras != null || desplazado, extra = if (atras != null) 62.dp else 12.dp)
+        if (atras != null) Row(Modifier.statusBarsPadding().padding(horizontal = Margen - 3.dp).padding(top = 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Esfera(Icons.AutoMirrored.Rounded.ArrowBack, "Volver", atras)
             Box(Modifier.weight(1f).padding(horizontal = 8.dp), Alignment.Center) { TituloPlegado(titulo, desplazado) }
-            Spacer(Modifier.width(48.dp))
+            if (derecha != null) derecha() else Spacer(Modifier.width(48.dp))
         }
     }
 }
 
-/** Una tarjeta de Mochy: superelipse, color de campo, se hunde y rebota al tocarla. */
+/** El papel de tarjetas y listas: macizo, con un borde finísimo. */
+fun Modifier.papel(radio: Dp = 26.dp, color: Color = LectorColors.Card): Modifier {
+    val forma = SuaveShape(radio)
+    return clip(forma).background(color).border(1.dp, LectorColors.GlassBorder, forma)
+}
+
+/** Una tarjeta: papel macizo que se hunde y rebota al tocarla. */
 @Composable
 fun Tarjeta(
     modifier: Modifier = Modifier,
-    radio: Dp = 20.dp,
+    radio: Dp = 26.dp,
     color: Color = LectorColors.Card,
     onClick: (() -> Unit)? = null,
     contenido: @Composable ColumnScope.() -> Unit,
 ) {
-    val forma = SuaveShape(radio)
     Column(
-        modifier.fillMaxWidth().clip(forma).background(color).border(1.dp, LectorColors.GlassBorder, forma)
+        modifier.fillMaxWidth().papel(radio, color)
             .then(if (onClick != null) Modifier.pressable { Tacto.tic(); onClick() } else Modifier)
             .padding(16.dp),
         content = contenido,
     )
 }
 
-/** Etiqueta pequeña sobre una tarjeta o una lista corta, como en Paradero: Geist Mono en mayúsculas. */
+/** Dónde empieza la línea que separa dos filas con ícono. */
+private val TrasIcono = 58.dp
+
+/** Varias filas en un solo papel, separadas por una línea fina. Los nulos no salen: sirve para filas que a veces no están. */
 @Composable
-fun Seccion(texto: String, modifier: Modifier = Modifier) {
-    Text(texto.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted,
-        modifier = modifier.padding(horizontal = Margen).padding(top = 24.dp, bottom = 8.dp).semantics { heading() })
+fun Lista(filas: List<(@Composable () -> Unit)?>, modifier: Modifier = Modifier, sangria: Dp = TrasIcono) {
+    val hay = filas.filterNotNull()
+    if (hay.isEmpty()) return
+    Column(modifier.padding(horizontal = Margen).fillMaxWidth().papel().padding(6.dp)) {
+        hay.forEachIndexed { i, f -> if (i > 0) LineaFila(sangria); f() }
+    }
 }
 
-/** Título de una parte de la página en serif de 24 («Salen cerca de ti», «15 paradas»), con un detalle opcional debajo. */
 @Composable
-fun Parte(texto: String, detalle: String? = null, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = Margen).padding(top = 32.dp, bottom = 12.dp).semantics(mergeDescendants = true) { heading() }) {
-        Text(texto, style = LectorType.Serif, color = LectorColors.Text)
-        if (detalle != null) Text(detalle, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 2.dp))
+private fun LineaFila(sangria: Dp) { Box(Modifier.padding(start = sangria).fillMaxWidth().height(1.dp).background(LectorColors.Linea)) }
+
+/** Una fila de una [Lista] que va suelta en una lista perezosa: cada una pinta su pedazo del papel. */
+@Composable
+fun TramoLista(i: Int, n: Int, modifier: Modifier = Modifier, sangria: Dp = TrasIcono, linea: Boolean = true, fila: @Composable () -> Unit) {
+    val papel = LectorColors.Card; val borde = LectorColors.GlassBorder
+    val primera = i == 0; val ultima = i == n - 1
+    Column(
+        modifier.padding(horizontal = Margen).fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).drawBehind {
+            // El papel entero, corrido: de cada tramo solo se ve lo suyo, con sus esquinas y su borde.
+            val r = 26.dp.toPx(); val g = 1.dp.toPx(); val sobra = r * 2
+            val y = if (primera) 0f else -sobra; val h = size.height - y + if (ultima) 0f else sobra
+            drawRoundRect(papel, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Size(size.width, h), androidx.compose.ui.geometry.CornerRadius(r))
+            drawRoundRect(borde, androidx.compose.ui.geometry.Offset(g / 2, y + g / 2), androidx.compose.ui.geometry.Size(size.width - g, h - g), androidx.compose.ui.geometry.CornerRadius(r - g / 2), style = androidx.compose.ui.graphics.drawscope.Stroke(g))
+        }.padding(horizontal = 6.dp).padding(top = if (primera) 6.dp else 0.dp, bottom = if (ultima) 6.dp else 0.dp),
+    ) { if (!primera && linea) LineaFila(sangria); fila() }
+}
+
+/**
+ * Una fila: a la izquierda su cuadro con ícono (o [marca]: una placa, un número), el nombre, el detalle y a la derecha
+ * un dato, un interruptor o la flecha. [largo]: el texto baja de línea en vez de cortarse.
+ */
+@Composable
+fun Fila(
+    titulo: String, detalle: String? = null, icono: androidx.compose.ui.graphics.vector.ImageVector? = null, modifier: Modifier = Modifier,
+    marca: (@Composable () -> Unit)? = null, acento: Boolean = false, tinte: Color? = null, largo: Boolean = false,
+    derecha: (@Composable RowScope.() -> Unit)? = null, flecha: Boolean = derecha == null, bajo: (@Composable ColumnScope.() -> Unit)? = null, onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier.fillMaxWidth().then(if (onClick != null) Modifier.resaltable(radio = 20.dp, margenX = 0.dp) { Tacto.tic(); onClick() } else Modifier)
+            .heightIn(min = 60.dp).padding(start = if (icono == null && marca == null) 10.dp else 8.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (marca != null) { marca(); Spacer(Modifier.width(12.dp)) }
+        else if (icono != null) { CuadroIcono(icono, acento = acento, tinte = tinte); Spacer(Modifier.width(12.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(titulo, style = LectorType.Fila, color = LectorColors.Text, maxLines = if (largo) 3 else 1, overflow = TextOverflow.Ellipsis)
+            if (!detalle.isNullOrBlank()) Text(detalle, style = LectorType.Label, color = LectorColors.Muted, maxLines = if (largo) 6 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
+            bajo?.invoke(this)
+        }
+        if (derecha != null) { Spacer(Modifier.width(10.dp)); derecha() }
+        if (flecha && onClick != null) { Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ChevronRight, null, tint = LectorColors.Tenue, modifier = Modifier.size(20.dp)) }
+    }
+}
+
+/** El cuadro de 44 con el ícono de una fila. [acento]: sobre el durazno, para lo que pide atención. */
+@Composable
+fun CuadroIcono(icono: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, acento: Boolean = false, tinte: Color? = null) {
+    Box(modifier.size(44.dp).clip(SuaveShape(14.dp)).background(if (tinte != null) tinte.copy(alpha = .14f) else if (acento) LectorColors.AcentoSuave else LectorColors.CardHigh), Alignment.Center) {
+        Icon(icono, null, tint = tinte ?: if (acento) LectorColors.Acento else LectorColors.Text, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Título de una parte de la página: Geist Mono en mayúsculas, con un dato o un botón de texto a la derecha. */
+@Composable
+fun Seccion(texto: String, detalle: String? = null, modifier: Modifier = Modifier, accion: Pair<String, () -> Unit>? = null, vivo: Boolean = false, margen: Dp = Margen + 5.dp, arriba: Dp = 24.dp) {
+    Row(modifier.fillMaxWidth().padding(horizontal = margen).padding(top = arriba, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(texto.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Etiqueta, modifier = Modifier.weight(1f).semantics { heading() })
+        if (vivo) { PuntoVivo(7.dp); Spacer(Modifier.width(6.dp)) }
+        if (detalle != null) Text(detalle, style = LectorType.Eyebrow.copy(letterSpacing = 0.sp), color = LectorColors.Muted, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
+        if (accion != null) Text(accion.first, style = LectorType.Label.copy(fontWeight = FontWeight.Medium), color = LectorColors.Acento,
+            modifier = Modifier.padding(start = 10.dp).clip(CircleShape).semantics { role = androidx.compose.ui.semantics.Role.Button }.pressable { Tacto.tic(); accion.second() }.padding(horizontal = 6.dp, vertical = 4.dp))
     }
 }
 
 /**
- * El código de una ruta como en Paradero: Geist Mono, borde fino y la marca de su sistema delante (cuadrado troncal,
- * círculo zonal, rombo alimentador, barra TransMiCable), así se lee también sin color. [solida]: sobre tinta, para el
- * código principal de una pantalla.
+ * Escoger una entre pocas: pista de 44 con la elegida rellena de tinta, que se desliza. [parejas]: todas del mismo ancho;
+ * si no, según lo que dice cada una. [dichos]: lo que lee TalkBack.
  */
 @Composable
-fun Insignia(codigo: String, sistema: String?, grande: Boolean = false, solida: Boolean = grande) {
-    val forma = SuaveShape(if (grande) 10.dp else 8.dp)
-    val tinta = if (solida) LectorColors.Bg else LectorColors.Text
+fun Segmentado(opciones: List<String>, elegida: Int, modifier: Modifier = Modifier, parejas: Boolean = false, dichos: List<String> = opciones, alElegir: (Int) -> Unit) {
+    val pesos = opciones.map { if (parejas) 1f else it.length + 4f }
+    val total = pesos.sum()
+    val salto = androidx.compose.animation.core.spring<Float>(dampingRatio = if (Mov.reducido) 1f else .84f, stiffness = if (Mov.reducido) 10_000f else 520f)
+    val x by animateFloatAsState(pesos.take(elegida).sum() / total, salto, label = "x")
+    val w by animateFloatAsState(pesos.getOrElse(elegida) { 0f } / total, salto, label = "w")
+    val tinta = LectorColors.Text; val pista = LectorColors.CardHigh
+    // 48 de alto para el dedo; el dibujo es la pista de 44.
+    Row(modifier.fillMaxWidth().height(48.dp).drawBehind {
+        val aire = 2.dp.toPx(); val m = 4.dp.toPx(); val h = size.height - aire * 2; val dentro = size.width - m * 2
+        drawRoundRect(pista, androidx.compose.ui.geometry.Offset(0f, aire), androidx.compose.ui.geometry.Size(size.width, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
+        drawRoundRect(tinta, androidx.compose.ui.geometry.Offset(m + dentro * x, aire + m), androidx.compose.ui.geometry.Size(dentro * w, h - m * 2), androidx.compose.ui.geometry.CornerRadius(h / 2 - m))
+    }.padding(horizontal = 4.dp)) {
+        opciones.forEachIndexed { i, t ->
+            val sel = i == elegida
+            val color by androidx.compose.animation.animateColorAsState(if (sel) LectorColors.Bg else LectorColors.Text, tween(180), label = "tinta")
+            Box(
+                Modifier.weight(pesos[i]).fillMaxHeight().clip(CircleShape).semantics(mergeDescendants = true) { contentDescription = dichos[i]; selected = sel; role = androidx.compose.ui.semantics.Role.Tab }
+                    .pressable { if (!sel) { Tacto.tic(); alElegir(i) } }.padding(horizontal = 6.dp),
+                Alignment.Center,
+            ) { Text(t, style = LectorType.Fila.copy(fontSize = 14.5.sp), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics { }) }
+        }
+    }
+}
+
+/** El mismo color, tan oscuro como haga falta para llevar letra blanca encima (contraste de 4,5). */
+fun Color.bajoBlanco(): Color { var c = this; while (c.luminance() > .183f) c = androidx.compose.ui.graphics.lerp(c, Color.Black, .06f); return c }
+
+/** Un dato de [TresDatos]: su etiqueta, la cifra, su unidad y, si está en vivo, el verde. */
+class Dato3(val etiqueta: String, val valor: String, val unidad: String = "", val vivo: Boolean = false)
+
+/** Tres cifras en fila separadas por una línea fina: la etiqueta en mono y el dato debajo. */
+@Composable
+fun TresDatos(datos: List<Dato3>, modifier: Modifier = Modifier, grande: Boolean = false) {
+    Row(modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+        datos.forEachIndexed { i, d ->
+            if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(LectorColors.Linea))
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}.padding(start = if (i > 0) 13.dp else 2.dp, top = 2.dp, bottom = 2.dp)) {
+                Text(d.etiqueta.uppercase(), style = LectorType.Eyebrow.copy(fontSize = 11.5.sp, letterSpacing = 0.04.em), color = LectorColors.Muted, maxLines = 1)
+                Text(androidx.compose.ui.text.buildAnnotatedString {
+                    append(d.valor)
+                    if (d.unidad.isNotEmpty()) { pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = if (grande) 15.sp else 13.sp)); append(" " + d.unidad); pop() }
+                }, style = if (grande) LectorType.NumeroMedio.copy(fontSize = 23.sp, lineHeight = 28.sp) else LectorType.Fila.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                    color = if (d.vivo) LectorColors.Bien else LectorColors.Text, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+    }
+}
+
+/** El encabezado de una página de detalle: su clase en mono, el nombre grande en serif y un detalle. */
+@Composable
+fun TituloPagina(titulo: String, etiqueta: String? = null, detalle: String? = null, modifier: Modifier = Modifier, marca: (@Composable () -> Unit)? = null, bajo: (@Composable () -> Unit)? = null) {
+    Column(modifier.padding(horizontal = Margen + 3.dp).padding(bottom = 14.dp)) {
+        if (marca != null) { marca(); Spacer(Modifier.height(10.dp)) }
+        if (etiqueta != null) Text(etiqueta.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Etiqueta)
+        Text(titulo, style = LectorType.Display, color = LectorColors.Text, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = if (etiqueta != null) 4.dp else 0.dp).semantics { heading() })
+        if (detalle != null) Text(detalle, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 4.dp))
+        bajo?.invoke()
+    }
+}
+
+/**
+ * El código de una ruta: Geist Mono y la marca de su sistema delante (cuadrado troncal, círculo zonal, rombo alimentador,
+ * barra TransMiCable), así se lee también sin color. [grande]: la placa de tinta, para el código principal.
+ * [corta]: sin ancho mínimo, cuando van varias seguidas.
+ */
+@Composable
+fun Insignia(codigo: String, sistema: String?, grande: Boolean = false, corta: Boolean = false) {
+    val tinta = if (grande) LectorColors.Bg else LectorColors.Text
     Row(
-        Modifier.clip(forma)
-            .then(if (solida) Modifier.background(LectorColors.Text) else Modifier.background(LectorColors.Placa))
-            .padding(horizontal = if (grande) 11.dp else 8.dp, vertical = if (grande) 5.dp else 3.dp),
+        Modifier.height(if (grande) 38.dp else if (corta) 28.dp else 31.dp).widthIn(min = if (grande || corta) 0.dp else 62.dp)
+            .clip(SuaveShape(if (grande) 11.dp else 9.dp)).background(if (grande) LectorColors.Text else LectorColors.Placa)
+            .padding(start = if (grande) 10.dp else 8.dp, end = if (grande) 12.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MarcaSistema(sistema, if (grande) 8.dp else 6.dp)
-        Spacer(Modifier.width(if (grande) 7.dp else 5.dp))
-        Text(codigo, color = tinta, fontFamily = co.saerling.rutas.GeistMono, fontWeight = FontWeight.Medium,
-            fontSize = if (grande) 18.sp else 13.sp, lineHeight = if (grande) 22.sp else 16.sp, maxLines = 1)
+        if (sistema != null) { MarcaSistema(sistema, if (grande) 9.dp else 8.dp, sobrePlaca = !grande); Spacer(Modifier.width(if (grande) 8.dp else 7.dp)) }
+        Text(codigo, color = tinta, fontFamily = co.saerling.rutas.GeistMono, fontWeight = FontWeight.Medium, letterSpacing = (-0.02).em,
+            fontSize = if (grande) 20.sp else 14.5.sp, lineHeight = if (grande) 24.sp else 18.sp, maxLines = 1)
     }
 }
 
 /** La marca de cada parte del sistema (Paradero, route-badge.tsx): forma además de color. */
 @Composable
-fun MarcaSistema(sistema: String?, d: Dp) {
-    val color = colorSistema(sistema)
+fun MarcaSistema(sistema: String?, d: Dp, sobrePlaca: Boolean = false) {
+    val color = colorSistema(sistema).let { if (sobrePlaca) LectorColors.linea(it) else it }
     val ancho = if (sistema == "transmicable") d * 1.6f else d
     androidx.compose.foundation.Canvas(Modifier.size(ancho, d)) {
         val w = size.width; val h = size.height
@@ -183,52 +331,52 @@ fun Minutos(a: Arrival, feedVivo: Boolean, grande: Boolean = false) = Minutos(a.
 fun Minutos(m: Int?, vivo: Boolean, grande: Boolean = false) {
     val dicho = "${if (m == null) "Sin dato" else if (m <= 0) "Llegando" else "$m ${if (m == 1) "minuto" else "minutos"}"}, ${if (vivo) "en vivo" else "según horario"}"
     Row(Modifier.clearAndSetSemantics { contentDescription = dicho }, verticalAlignment = Alignment.CenterVertically) {
-        if (vivo) { PuntoVivo(if (grande) 8.dp else 6.dp); Spacer(Modifier.width(6.dp)) }
-        val estilo = if (grande) LectorType.NumeroMedio else LectorType.Section.copy(fontWeight = FontWeight.SemiBold)
+        if (vivo && !grande) { PuntoVivo(7.dp); Spacer(Modifier.width(7.dp)) }
+        val estilo = if (grande) LectorType.NumeroMedio.copy(fontSize = 30.sp, lineHeight = 32.sp) else LectorType.Min
         when {
             m == null -> Text("—", style = estilo, color = LectorColors.Muted)
-            m <= 0 -> Text("Llegando", style = if (grande) LectorType.Hero else estilo, color = LectorColors.Text, maxLines = 1)
+            m <= 0 -> Text("Llegando", style = if (grande) LectorType.Hero else LectorType.Fila.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1)
             else -> {
                 // Cada dígito rueda al cambiar, como un marcador.
                 if (co.saerling.rutas.fx.fxOn("slidingnumber")) co.saerling.rutas.fx.NumeroFlow(m, estilo, color = LectorColors.Text)
                 else Text("$m", style = estilo, color = LectorColors.Text)
-                Text(" min", style = if (grande) LectorType.Section else LectorType.Body, color = LectorColors.Muted, maxLines = 1,
-                    modifier = if (grande) Modifier.align(Alignment.Bottom).padding(bottom = 3.dp) else Modifier)
+                Text(" min", style = if (grande) LectorType.Fila.copy(fontSize = 17.sp, fontWeight = FontWeight.Normal) else LectorType.Body, color = if (grande) LectorColors.Text else LectorColors.Muted, maxLines = 1,
+                    modifier = Modifier.align(Alignment.Bottom).padding(bottom = if (grande) 4.dp else 1.dp))
             }
         }
     }
 }
 
-/** «8:46 A. M.», la hora a la que llega, para la esquina de la tarjeta del próximo bus. */
+/** «8:46 a. m.», la hora a la que llega, para la esquina de la tarjeta del próximo bus. */
 fun horaLarga(minutos: Int): String {
     val t = java.time.ZonedDateTime.now(Bogota).plusMinutes(minutos.toLong())
-    return "%d:%02d %s".format(if (t.hour % 12 == 0) 12 else t.hour % 12, t.minute, if (t.hour < 12) "A. M." else "P. M.")
+    return "%d:%02d %s".format(if (t.hour % 12 == 0) 12 else t.hour % 12, t.minute, if (t.hour < 12) "a. m." else "p. m.")
 }
 
 /**
- * La tarjeta del próximo bus: rótulo y hora en mono, la placa negra con el código, el destino en grande, y abajo el
- * estado a la izquierda y los minutos a la derecha. Es la misma en Cerca, en el paradero y en el viaje.
+ * El próximo bus, unido al mapa en su misma tarjeta: rótulo y hora en mono, la placa de tinta con el código y el destino
+ * en grande, y abajo el estado a la izquierda y los minutos a la derecha. El mismo en Cerca, en el paradero y en el viaje.
  */
 @Composable
-fun TarjetaProximo(
+fun BloqueProximo(
     codigo: String, sistema: String?, destino: String, minutos: Int?, vivo: Boolean, estado: String, colorEstado: Color,
     modifier: Modifier = Modifier, detalle: String? = null, rotulo: String = "Próximo bus", accion: (@Composable () -> Unit)? = null,
     alTocar: (() -> Unit)? = null, pie: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    Tarjeta(modifier, onClick = alTocar) {
-        Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(rotulo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted, modifier = Modifier.weight(1f))
-            if (minutos != null) Text(horaLarga(minutos.coerceAtLeast(0)), style = LectorType.Eyebrow, color = LectorColors.Muted)
-            accion?.invoke()
+    Column(modifier.fillMaxWidth().then(if (alTocar != null) Modifier.resaltable(radio = 22.dp, margenX = 0.dp) { Tacto.tic(); alTocar() } else Modifier).padding(horizontal = 12.dp).padding(top = 13.dp, bottom = 12.dp)) {
+        Row(Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(rotulo.uppercase(), style = LectorType.Eyebrow, color = LectorColors.Etiqueta, modifier = Modifier.weight(1f))
+            if (minutos != null) Text(horaLarga(minutos.coerceAtLeast(0)).uppercase(), style = LectorType.Eyebrow, color = LectorColors.Muted)
         }
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Insignia(codigo, sistema, grande = true)
             Spacer(Modifier.width(12.dp))
             Text(destino, style = LectorType.Hero.copy(fontSize = 22.sp, lineHeight = 26.sp), color = LectorColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            accion?.invoke()
         }
-        if (detalle != null) Text(detalle, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            EstadoPunto(estado, colorEstado, Modifier.weight(1f))
+        if (detalle != null) Text(detalle, style = LectorType.Body, color = LectorColors.Muted, modifier = Modifier.padding(top = 7.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
+            EstadoPunto(estado, colorEstado, Modifier.weight(1f).padding(bottom = 3.dp), vivo = vivo)
             Spacer(Modifier.width(8.dp))
             if (minutos != null) Minutos(minutos, vivo, grande = true)
         }
@@ -242,46 +390,27 @@ fun TarjetaProximo(
  */
 @Composable
 fun PuntoVivo(tam: Dp = 8.dp, sobreClaro: Boolean = false) {
-    val verde = if (sobreClaro) Color(0xFF1F7A4A) else LectorColors.Bien
-    Box(Modifier.size(tam + 4.dp).clip(CircleShape).background(verde.copy(alpha = 0.25f)), Alignment.Center) {
+    // [sobreClaro]: encima de algo relleno con la tinta del tema, que de noche es claro.
+    val verde = if (sobreClaro) (if (TemaActual.oscuro) Color(0xFF1D7A4A) else Color(0xFF58CD92)) else LectorColors.Bien
+    Box(Modifier.size(tam + 6.dp).clip(CircleShape).background(verde.copy(alpha = 0.22f)), Alignment.Center) {
         Box(Modifier.size(tam).clip(CircleShape).background(verde))
     }
 }
 
-/** Fila de paradero o estación: icono, nombre, distancia y las rutas que pasan. */
+/** Un paradero o estación: su ícono, el nombre, a cuánto queda y las rutas que pasan. */
 @Composable
 fun FilaParadero(s: Stop, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().resaltable { Tacto.tic(); onClick() }.padding(horizontal = Margen, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(44.dp).clip(SuaveShape(14.dp)).background(LectorColors.CardHigh), Alignment.Center) {
-            Icon(if (s.kind == "station") Icons.Rounded.Train else Icons.Rounded.DirectionsBus, null, tint = LectorColors.Text, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(s.name, style = LectorType.Section, color = LectorColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    listOfNotNull(if (s.kind == "station") "Estación" else "Paradero SITP", s.distanceM?.let { distancia(it) }).joinToString(" · "),
-                    style = LectorType.Label, color = LectorColors.Muted,
-                )
-                if (s.accessible) { Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.Accessible, "Accesible", tint = LectorColors.Muted, modifier = Modifier.size(14.dp)) }
-            }
-            if (s.routes.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                // Las insignias bajan de línea en vez de salirse de la fila.
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    s.routes.take(8).forEach { Insignia(it.code, it.system) }
-                    if (s.routes.size > 8) Text("+${s.routes.size - 8}", style = LectorType.Label, color = LectorColors.Muted, modifier = Modifier.align(Alignment.CenterVertically))
-                }
-            }
-        }
-    }
+    Fila(
+        s.name, listOfNotNull(if (s.kind == "station") "Estación" else "Paradero SITP", s.distanceM?.let { distancia(it) }, if (s.accessible) "accesible" else null).joinToString(", "),
+        if (s.kind == "station") Icons.Rounded.Train else Icons.Rounded.DirectionsBus, modifier, onClick = onClick,
+        bajo = if (s.routes.isEmpty()) null else { {
+            val sobran = s.routes.size - 8
+            Text(s.routes.take(8).joinToString("  ") { it.code } + if (sobran > 0) "  +$sobran" else "", style = LectorType.Mono, color = LectorColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+        } },
+    )
 }
 
-fun distancia(m: Double): String = if (m < 1000) "${m.toInt()} m · ${(m / 80).toInt().coerceAtLeast(1)} min a pie" else "%.1f km".format(m / 1000)
+fun distancia(m: Double): String = if (m < 1000) "${m.toInt()} m, ${(m / 80).toInt().coerceAtLeast(1)} min a pie" else "%.1f km".format(m / 1000)
 
 private val Bogota: java.time.ZoneId = java.time.ZoneId.of("America/Bogota")
 
@@ -357,10 +486,10 @@ fun DatoGrande(valor: String, unidad: String = "", modifier: Modifier = Modifier
 
 /** Punto de color y texto corto: «a tiempo · en vivo», «2 min tarde», «según horario». */
 @Composable
-fun EstadoPunto(texto: String, color: Color, modifier: Modifier = Modifier) {
+fun EstadoPunto(texto: String, color: Color, modifier: Modifier = Modifier, vivo: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(5.dp))
+        if (vivo && color == LectorColors.Bien) PuntoVivo(7.dp) else Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(7.dp))
         Text(texto, style = LectorType.Label, color = LectorColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

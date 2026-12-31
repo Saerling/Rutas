@@ -45,7 +45,7 @@ fun TarjetaAbordaje(modifier: Modifier = Modifier, alElegir: (Bus) -> Unit) {
                 val b = lista.first().bus
                 Text(
                     if (seguro) "Vas en el ${b.code?.let { codigoVisible(it, b.toward) } ?: "bus"}${b.toward?.let { " hacia $it" } ?: ""}" else "¿En cuál bus vas?",
-                    style = LectorType.Section.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text,
+                    style = LectorType.Fila.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text,
                     modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).pressable { Tacto.tic(); Abordaje.descartar() }, Alignment.Center) {
@@ -69,7 +69,7 @@ fun TarjetaAbordaje(modifier: Modifier = Modifier, alElegir: (Bus) -> Unit) {
                         Spacer(Modifier.width(8.dp))
                         Column {
                             Text(c.bus.toward?.let { "hacia $it" } ?: "Sin destino", style = LectorType.Label.copy(fontWeight = FontWeight.SemiBold), color = LectorColors.Text, maxLines = 1)
-                            Text("${(c.prob * 100).toInt()} % · a ${c.distancia.toInt()} m", style = LectorType.Label, color = LectorColors.Muted)
+                            Text("${(c.prob * 100).toInt()} %, a ${c.distancia.toInt()} m", style = LectorType.Label, color = LectorColors.Muted)
                         }
                     }
                 }
@@ -119,7 +119,7 @@ fun DondeTeBajas(b: Bus, cerrar: () -> Unit) {
                     LazyColumn {
                         itemsIndexed(v.stops.drop(desde + 1)) { k, s ->
                             Text(
-                                s.name, style = LectorType.Section, color = LectorColors.Text,
+                                s.name, style = LectorType.Fila, color = LectorColors.Text,
                                 modifier = Modifier.fillMaxWidth().clip(SuaveShape(12.dp)).resaltable {
                                     Tacto.alternar(true)
                                     GuiaViaje.empezar(ctx, viajeEnBus(b, v, desde, desde + 1 + k))

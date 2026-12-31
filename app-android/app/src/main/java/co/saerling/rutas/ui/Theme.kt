@@ -21,83 +21,89 @@ val LectorFont: FontFamily = co.saerling.rutas.Geist
  */
 @Stable
 object TemaActual {
-    /** Siempre letra clara: toda la app va sobre la luz (también de día). Queda por las piezas que lo consultan. */
-    var oscuro by mutableStateOf(true)
-    /** Tema claro: la luz naranja encendida. Sin él, la misma luz casi apagada. */
+    /** Tema claro: fondo crema y letra casi negra. */
     var dia by mutableStateOf(false)
+    val oscuro: Boolean get() = !dia
     var puro by mutableStateOf(true)
     var nord by mutableStateOf(false)
-    /** Cuál de las luces toca: cambia cuando hay que volver a calcular el fondo o el mapa. */
-    val luz: Int get() = if (nord) 3 else if (dia) 0 else if (puro) 1 else 2
 }
 
 /**
- * Colores de la app: «todo sobre la luz». El fondo es la misma luz de la portada, más oscura, y encima van letra clara y
- * tarjetas translúcidas. Son propiedades calculadas: siguen al tema (día, noche, Nord) sin pasar nada por parámetros.
+ * Colores de la app: crema de día, casi negro de noche y azul pizarra en Nord, con tarjetas macizas encima. La luz
+ * naranja vive solo en la portada, el ícono y la tarjeta de TuLlave. Son propiedades calculadas: siguen al tema sin
+ * pasar nada por parámetros.
  */
 object LectorColors {
     private fun c(dia: Long, noche: Long, nord: Long) = Color(if (TemaActual.nord) nord else if (TemaActual.dia) dia else noche)
 
-    /** El tono más oscuro de la luz: tinta de lo que va sobre blanco, y fondo mientras la luz se calcula. */
-    val Bg: Color get() = c(0xFF2A0604, 0xFF0B0504, 0xFF2A303C)
-    /** Campos, filas de ajustes y tarjetas: translúcidas, la luz sigue por debajo. */
-    val Card: Color get() = c(0xCC4C1208, 0xDB1D1311, 0xCC3F4A5E)
-    /** Lo mismo pero un escalón más marcado (campo con foco, mosaicos). */
-    val CardHigh: Color get() = c(0xD9612A20, 0xE6312522, 0xD94A5568)
-    /** Fondo de las hojas inferiores y de los menús: macizo. */
-    val Hoja: Color get() = c(0xFF3A0D06, 0xFF150E0C, 0xFF323947)
+    val Bg: Color get() = if (!TemaActual.nord && !TemaActual.dia && TemaActual.puro) Color.Black else c(0xFFF4F2EA, 0xFF0C0C0E, 0xFF2E3440)
+    /** Tarjetas, listas y campos. */
+    val Card: Color get() = c(0xFFFFFEFA, 0xFF171719, 0xFF3B4252)
+    /** Un escalón más marcado: placas, círculos de ícono y botones secundarios. */
+    val CardHigh: Color get() = c(0xFFEAE7DC, 0xFF242326, 0xFF4A5468)
+    /** Fondo de las hojas inferiores y de los menús. */
+    val Hoja: Color get() = c(0xFFF8F6EF, 0xFF121214, 0xFF343B49)
     /** Filas sobre una hoja: un escalón distintas de la hoja. */
-    val HojaFila: Color get() = c(0xFF52190E, 0xFF231917, 0xFF3F4A5E)
+    val HojaFila: Color get() = c(0xFFFFFEFA, 0xFF1D1D20, 0xFF3F475A)
     /** Tinte del cristal de la barra. */
-    val Cristal: Color get() = c(0xFF4A1207, 0xFF171210, 0xFF3B4252)
-    /** Lo que flota sobre la página o el mapa: casi macizo. */
-    val Glass: Color get() = c(0xF74A1207, 0xF7171210, 0xF73B4252)
-    val GlassBorder: Color get() = c(0x1AFFFFFF, 0x12FFFFFF, 0x14FFFFFF)
-    val GlassBorderBrush: Brush get() = Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x12FFFFFF)))
-    val Text: Color get() = c(0xFFFFFFFF, 0xFFFBF6F0, 0xFFECEFF4)
-    val Muted: Color get() = c(0xE0FFFFFF, 0xADFBF6F0, 0xD6ECEFF4)
-    /** Lo que se camina, en el mapa: macizo (el mapa no admite transparencia) y más suave que las rutas. */
-    val APieEnMapa: Color get() = c(0xFFC2A99E, 0xFF9A948E, 0xFF9AA6BA)
+    val Cristal: Color get() = c(0xFFFFFEFA, 0xFF232326, 0xFF3B4252)
+    /** Lo que flota sobre el mapa: casi macizo. */
+    val Glass: Color get() = c(0xF5FFFEFA, 0xF5232326, 0xF53B4252)
+    /** El borde finísimo de tarjetas y cristales. */
+    val GlassBorder: Color get() = c(0x0F000000, 0x14FFFFFF, 0x12FFFFFF)
+    val GlassBorderBrush: Brush get() = androidx.compose.ui.graphics.SolidColor(GlassBorder)
+    val Text: Color get() = c(0xFF171611, 0xFFF3F2EE, 0xFFECEFF4)
+    val Muted: Color get() = c(0xFF625F55, 0xFFA5A39D, 0xFFC2CAD8)
+    /** Solo adornos: la flecha de una fila. */
+    val Tenue: Color get() = c(0xFF8B877A, 0xFF85837D, 0xFF98A3B8)
+    /** Lo que se camina, en el mapa. */
+    val APieEnMapa: Color get() = c(0xFF8B877A, 0xFF9A948E, 0xFF9AA6BA)
     /** Texto de pista dentro de un campo vacío. */
-    val Pista: Color get() = c(0xD1FFFFFF, 0x9EFBF6F0, 0xCCECEFF4)
-    /** El durazno de la luz para letra: se lee en pequeño sobre las tres. */
-    val Acento: Color get() = c(0xFFFFDCC0, 0xFFFF9668, 0xFFF0D59E)
+    val Pista: Color get() = Muted
+    /** La luz de Rutas para letra: oscurecida en claro y aclarada en oscuro, así se lee en pequeño. */
+    val Acento: Color get() = c(0xFFC2370B, 0xFFFF8A5C, 0xFFEBCB8B)
+    /** Fondo tenue de un ícono en acento. */
+    val AcentoSuave: Color get() = c(0xFFFBE5DA, 0xFF3B1C10, 0xFF514F54)
+    /** Las etiquetas en Geist Mono. */
+    val Etiqueta: Color get() = c(0xFF9C431C, 0xFFE89A6D, 0xFFEBCB8B)
     /** A tiempo / en vivo. */
-    val Bien: Color get() = c(0xFFA8F4C5, 0xFF5FD59A, 0xFFC3DFAC)
+    val Bien: Color get() = c(0xFF1D7A4A, 0xFF58CD92, 0xFFB5CF9F)
     /** Tarde o con aviso. */
-    val Tarde: Color get() = c(0xFFFFE08F, 0xFFF0B456, 0xFFF0D59E)
+    val Tarde: Color get() = c(0xFF8A5A0C, 0xFFE9B15A, 0xFFEBCB8B)
     /** Trancado, cancelado o con error. */
-    val Error: Color get() = c(0xFFFFD0CC, 0xFFFF8A84, 0xFFF9CDD2)
-    /** La placa pequeña del código de una ruta: oscura, para que su marca de color se vea. */
-    val Placa: Color get() = c(0xEB170503, 0xEB0B0807, 0xEB242933)
-    /** El color de una ruta en una línea fina sobre la luz o una tarjeta: aclarado, para que no se pierda en el naranja. */
-    fun linea(color: Color): Color = androidx.compose.ui.graphics.lerp(color, Color.White, if (TemaActual.nord) .4f else if (TemaActual.dia) .55f else .3f)
+    val Error: Color get() = c(0xFFA8392B, 0xFFFF9385, 0xFFF0B4BA)
+    /** La placa pequeña del código de una ruta. */
+    val Placa: Color get() = CardHigh
+    /** El color de una ruta en una línea fina: tal cual de día, un poco aclarado de noche para que no se pierda. */
+    fun linea(color: Color): Color = if (TemaActual.dia) color else androidx.compose.ui.graphics.lerp(color, Color.White, if (TemaActual.nord) .34f else .16f)
     /** Pista de los medidores (lo que falta). */
-    val PistaMedidor: Color get() = c(0x38FFFFFF, 0x2EFFFFFF, 0x33FFFFFF)
+    val PistaMedidor: Color get() = CardHigh
     /** Botones redondos y píldoras. */
-    val PillFill: Color get() = c(0x17FFFFFF, 0x17FAFAFA, 0x12FFFFFF)
+    val PillFill: Color get() = CardHigh
     /** Línea divisoria fina. */
-    val Linea: Color get() = c(0x24FFFFFF, 0x1AFFFFFF, 0x1FFFFFFF)
+    val Linea: Color get() = c(0x14000000, 0x17FFFFFF, 0x1FFFFFFF)
     /** Velo para resaltar una fila al pulsar. */
-    val Resalte: Color get() = Color(0x1FFFFFFF)
+    val Resalte: Color get() = c(0x0F000000, 0x14FFFFFF, 0x14FFFFFF)
     /** Píldora iluminada de la pestaña activa. */
-    val Iluminada: Color get() = Color(0x1AFAFAFA)
-    /** Fondo de los botones redondos que van encima de imágenes (portada, cabeceras). */
+    val Iluminada: Color get() = c(0x14000000, 0x1AFAFAFA, 0x1AFAFAFA)
+    /** Fondo de los botones redondos que van encima de imágenes. */
     val SobreImagen: Color get() = Color(0x66000000)
-    /** Círculo del icono de una fila de ajustes (claro, con el glifo oscuro). */
-    val IconoFila: Color get() = c(0xFFFFFFFF, 0xFFF1E9E3, 0xFFECEFF4)
-    val IconoFilaGlifo: Color get() = Bg
-    val Aviso: Color get() = c(0xFF571509, 0xFF231917, 0xFF434C5E)
+    /** Cuadro del ícono de una fila. */
+    val IconoFila: Color get() = CardHigh
+    val IconoFilaGlifo: Color get() = Text
+    val Aviso: Color get() = c(0xFFFFFEFA, 0xFF29292D, 0xFF434C5E)
 }
 
 /**
- * Tipografía de la filosofía de diseño: Instrument Serif para títulos (36), secciones (24) y frases; Geist para filas
+ * Tipografía de la filosofía de diseño: Instrument Serif para títulos (38), secciones (24) y frases; Geist para filas
  * (16) y detalles (14, con números tabulares); Geist Mono en mayúsculas (12) solo para etiquetas pequeñas.
  */
 object LectorType {
     private fun geist(tam: Int, alto: Int, peso: FontWeight, junta: Double = -0.012) = TextStyle(fontFamily = co.saerling.rutas.Geist, fontWeight = peso, fontSize = tam.sp, lineHeight = alto.sp, letterSpacing = junta.em, fontFeatureSettings = "tnum")
     /** Título de página. */
-    val Display = TextStyle(fontFamily = co.saerling.rutas.InstrumentSerif, fontWeight = FontWeight.Normal, fontSize = 36.sp, lineHeight = 39.sp, letterSpacing = (-0.01).em)
+    val Display = TextStyle(fontFamily = co.saerling.rutas.InstrumentSerif, fontWeight = FontWeight.Normal, fontSize = 38.sp, lineHeight = 40.sp, letterSpacing = (-0.018).em)
+    /** La frase que abre Cerca y la guía. */
+    val Frase = Display.copy(fontSize = 42.sp, lineHeight = 44.sp)
     /** Título de una parte de la página y frases («15 paradas», «Tu B13 llega en»). */
     val Serif = TextStyle(fontFamily = co.saerling.rutas.InstrumentSerif, fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 28.sp)
     /** El dato principal, grande y con aire (Copilot): Geist SemiBold apretado, con números tabulares. */
@@ -108,5 +114,9 @@ object LectorType {
     val Body = geist(14, 20, FontWeight.Normal, -0.005)
     val Label = geist(13, 17, FontWeight.Normal, -0.005)
     val Mono = TextStyle(fontFamily = co.saerling.rutas.GeistMono, fontWeight = FontWeight.Medium, fontSize = 12.sp)
-    val Eyebrow = TextStyle(fontFamily = co.saerling.rutas.GeistMono, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.0.sp)
+    val Eyebrow = TextStyle(fontFamily = co.saerling.rutas.GeistMono, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = .055.em)
+    /** Título de una fila. */
+    val Fila = geist(16, 20, FontWeight.Medium)
+    /** Los minutos a la derecha de una fila. */
+    val Min = TextStyle(fontFamily = co.saerling.rutas.Geist, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 24.sp, letterSpacing = (-0.03).em, fontFeatureSettings = "tnum")
 }

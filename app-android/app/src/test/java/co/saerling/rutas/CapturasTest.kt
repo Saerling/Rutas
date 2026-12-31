@@ -58,6 +58,7 @@ class CapturasTest {
                 ruta.startsWith("/api/vehicles") -> dato("vehicles")
                 ruta.startsWith("/api/traffic") -> dato("traffic")
                 ruta.startsWith("/api/news") -> dato("news")
+                ruta.startsWith("/api/model") -> """{"estado":"activo","modelo":{"version":"23 dic, 7:13 p. m.","tramos":1284310,"dias":16,"mejoraPct":35.4,"errorHorarioS":48.0,"errorModeloS":31.0,"arboles":400,"tramosConocidos":21906},"historial":{"archivos":384,"dias":16,"mb":212.0}}"""
                 ruta.startsWith("/api/incidents") -> """{"source":"prueba","incidents":[{"id":"1","kind":"cierre","title":"Obra en la vía","from":"AC 26","lat":4.63,"lon":-74.08},{"id":"2","kind":"accidente","from":"KR 30","lat":4.64,"lon":-74.09},{"id":"3","kind":"trancon","magnitude":3,"from":"AC 80","delay":420,"lat":4.65,"lon":-74.07},{"id":"4","kind":"obra","from":"CL 13","lat":4.62,"lon":-74.1}]}"""
                 else -> "[]"
             }
@@ -66,13 +67,12 @@ class CapturasTest {
 
     private fun capturar(nombre: String, oscuro: Boolean = true, nord: Boolean = false, mapa: Boolean = false, portada: Boolean = false, vueltas: Int = 24, contenido: @Composable () -> Unit) {
         preparar()
-        ModoPrueba.mapaAbierto = mapa; ModoPrueba.enPagina = !portada
+        ModoPrueba.mapaAbierto = mapa
         TemaActual.dia = !oscuro; TemaActual.puro = !nord; TemaActual.nord = nord
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            LectorTheme(acento = colorDePaleta(Paletas.porDefecto.nombre), oscuro = true, puro = !nord, nord = nord) {
-                LuzPaginas.Preparar()
-                Box(Modifier.fillMaxSize().fondoLuz()) { contenido() }
+            LectorTheme(acento = colorDePaleta(Paletas.porDefecto.nombre), oscuro = oscuro, puro = !nord, nord = nord) {
+                Box(Modifier.fillMaxSize().background(LectorColors.Bg)) { contenido(); if (portada) PortadaCapa() }
             }
         }
         // Los datos llegan en otro hilo: se espera y luego se dibuja un fotograma, así la captura ve lo último.
@@ -84,12 +84,20 @@ class CapturasTest {
 
     @Test fun cerca() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("01-cerca") { RutasApp(almacen) } }
     // La portada: con el próximo bus, cuando llega, sin ubicación y cómo se enciende desde la pantalla de inicio.
-    @Test fun portada() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("30-portada", oscuro = false, portada = true) { RutasApp(almacen) } }
+    @Test fun portada() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); abierta { capturar("30-portada", oscuro = false, portada = true) { RutasApp(almacen) } } }
     @Test fun portadaLlego() = capturar("31-portada-llego", oscuro = false, vueltas = 8) { Portada(DatoPortada("Ya llegó", "K635, Av. Boyacá con Calle 26 frente al Centro Comercial, según horario", llego = true), { 0f }, viva = true) }
-    @Test fun portadaSube() = capturar("32-portada-sube", oscuro = false) { Portada(DatoPortada("Sin conexión", "toca para volver a intentar"), { .3f }, viva = true) }
-    @Config(qualifiers = "w891dp-h411dp-xhdpi") @Test fun portadaAcostada() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("33-portada-acostada", oscuro = false, portada = true) { RutasApp(almacen) } }
-    @Test fun apertura() = try { ArranqueRevelado.valor = 0f; capturar("34-apertura-0", oscuro = false, portada = true) { RutasApp(almacen) } } finally { ArranqueRevelado.valor = 1f }
-    @Test fun aperturaMedia() = try { ArranqueRevelado.valor = .5f; capturar("35-apertura-1", oscuro = false, portada = true) { RutasApp(almacen) } } finally { ArranqueRevelado.valor = 1f }
+    @Config(qualifiers = "w891dp-h411dp-xhdpi") @Test fun portadaAcostada() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); abierta { capturar("33-portada-acostada", oscuro = false, portada = true) { RutasApp(almacen) } } }
+    // La luz a mitad de camino hacia el ícono, con la app entrando debajo.
+    @Test fun portadaEntra() = entrando("32-portada-entra", .2f)
+    @Test fun portadaEntra2() = entrando("32b-portada-entra", .42f)
+    private fun entrando(nombre: String, cuanto: Float) {
+        co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083)
+        PortadaRutas.cierre = cuanto
+        try { capturar(nombre, oscuro = false) { RutasApp(almacen); Portada(DatoPortada("4 min", "y pasa el E32"), { cuanto }, viva = false, icono = PortadaRutas.icono) } } finally { PortadaRutas.cierre = 1f }
+    }
+    private fun abierta(que: () -> Unit) { PortadaRutas.abrir(PortadaRutas.Motivo.SIGNO); try { que() } finally { PortadaRutas.motivo = null; PortadaRutas.cierre = 1f; PortadaRutas.pideEntrar = false } }
+    @Test fun apertura() = try { ArranqueRevelado.valor = 0f; capturar("34-apertura-0", oscuro = false) { Portada(DatoPortada("4 min", "y pasa el E32"), { 0f }, viva = false) } } finally { ArranqueRevelado.valor = 1f }
+    @Test fun aperturaMedia() = try { ArranqueRevelado.valor = .5f; capturar("35-apertura-1", oscuro = false) { Portada(DatoPortada("4 min", "y pasa el E32"), { 0f }, viva = false) } } finally { ArranqueRevelado.valor = 1f }
     /** El ícono en las formas de los lanzadores, el temático de un color, el de notificación, el de antes de Android 8 y los atajos. */
     @Config(qualifiers = "w411dp-h420dp-xxhdpi") @Test fun iconos() = capturar("36-iconos", oscuro = false) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -138,6 +146,12 @@ class CapturasTest {
     @Test fun cercaMapa() { co.saerling.rutas.data.Ubicacion.poner(4.637 to -74.083); capturar("23-cerca-mapa", oscuro = false, mapa = true) { RutasApp(almacen) } }
     @Test fun rutaNord() = capturar("24-ruta-nord", nord = true) { RutasApp(almacen, capaInicial = Capa.Ruta("x")) }
     @Test fun buscar() = capturar("03-buscar") { RutasApp(almacen, Pestana.Buscar) }
+    @Test fun buscarDia() { MisRutasPrueba(); capturar("03b-buscar-dia", oscuro = false) { RutasApp(almacen, Pestana.Buscar) } }
+    private fun MisRutasPrueba() { co.saerling.rutas.data.MisRutas.iniciar(RuntimeEnvironment.getApplication()); repeat(3) { co.saerling.rutas.data.MisRutas.usar("A642·H642") } }
+    @Test fun modelo() = capturar("16-modelo", oscuro = false) { RutasApp(almacen, Pestana.Modelo) }
+    @Test fun modeloNoche() = capturar("16b-modelo-noche") { RutasApp(almacen, Pestana.Modelo) }
+    @Test fun novedadesDia() { MisRutasPrueba(); capturar("13b-novedades-dia", oscuro = false) { RutasApp(almacen, capaInicial = Capa.Novedades) } }
+    @Test fun offline() = capturar("17-mapa-offline", oscuro = false) { RutasApp(almacen, capaInicial = Capa.MapaOffline) }
     @Test fun ajustes() = capturar("04-ajustes") { RutasApp(almacen, Pestana.Ajustes) }
     @Test fun paradero() = capturar("05-paradero") { RutasApp(almacen, capaInicial = Capa.Paradero("x")) }
     @Test fun ruta() = capturar("06-ruta") { RutasApp(almacen, capaInicial = Capa.Ruta("x")) }

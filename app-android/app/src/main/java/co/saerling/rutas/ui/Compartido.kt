@@ -55,22 +55,22 @@ internal fun CampoBusqueda(valor: String, alCambiar: (String) -> Unit, pista: St
     val focusManager = LocalFocusManager.current
     BasicTextField(
         value = valor, onValueChange = alCambiar, singleLine = true,
-        textStyle = AppTypography.bodyMedium.copy(color = SearchColors.Primary, fontSize = 15.sp),
+        textStyle = AppTypography.bodyMedium.copy(color = SearchColors.Primary, fontSize = 15.5.sp),
         cursorBrush = SolidColor(SearchColors.Primary),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focusManager.clearFocus() }),
         modifier = Modifier.onFocusChanged { foco = it.isFocused }.then(if (foco && fxOn("searchinput")) Modifier.hazBorde(24.dp, MaterialTheme.colorScheme.primary) else Modifier),
         decorationBox = { inner ->
             Row(
-                Modifier.fillMaxWidth().height(SearchFieldHeight).clip(RoundedCornerShape(50))
-                    .background(if (foco) SearchColors.FieldFocused else SearchColors.Field).padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(50)).background(SearchColors.Field)
+                    .border(1.dp, if (foco) LectorColors.Tenue else LectorColors.GlassBorder, RoundedCornerShape(50)).padding(horizontal = 17.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SearchFieldGlyph(Icons.Rounded.Search, null)
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (valor.isEmpty()) Text(
-                        pista, style = AppTypography.bodyMedium.copy(fontSize = 15.sp), color = SearchColors.Placeholder,
+                        pista, style = AppTypography.bodyMedium.copy(fontSize = 15.5.sp), color = SearchColors.Placeholder,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     inner()

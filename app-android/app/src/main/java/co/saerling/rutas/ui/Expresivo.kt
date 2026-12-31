@@ -106,25 +106,25 @@ fun BotonExpresivo(
     val fuente = remember { MutableInteractionSource() }
     val pulsado by fuente.collectIsPressedAsState()
     val escala by animateFloatAsState(if (pulsado) 0.92f else 1f, spring(dampingRatio = 0.6f, stiffness = 700f), label = "boton")
-    val contenedor = if (TemaActual.oscuro) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.07f)
     val (fondo, tinta) = when (estilo) {
         // El botón principal, en tinta invertida: se lee mejor que blanco sobre el naranja y el acento queda para señalar.
         EstiloBoton.RELLENO -> LectorColors.Text to LectorColors.Bg
-        EstiloBoton.TONAL -> contenedor to LectorColors.Text
-        EstiloBoton.CONTORNO, EstiloBoton.TEXTO -> Color.Transparent to (if (estilo == EstiloBoton.TEXTO) LectorColors.Acento else LectorColors.Text)
+        EstiloBoton.TONAL -> LectorColors.CardHigh to LectorColors.Text
+        EstiloBoton.CONTORNO -> LectorColors.Card to LectorColors.Text
+        EstiloBoton.TEXTO -> Color.Transparent to LectorColors.Acento
     }
     val forma = RoundedCornerShape(50)
     Row(
         modifier.heightIn(min = alto)
             .graphicsLayer { alpha = if (habilitado) 1f else 0.38f; scaleX = escala; scaleY = escala }
             .clip(forma).background(fondo)
-            .then(if (estilo == EstiloBoton.CONTORNO) Modifier.border(1.dp, LectorColors.Linea, forma) else Modifier)
+            .then(if (estilo == EstiloBoton.CONTORNO) Modifier.border(1.dp, LectorColors.GlassBorder, forma) else Modifier)
             .clickable(fuente, null, enabled = habilitado) { Tacto.tic(); onClick() }
-            .padding(horizontal = if (texto == null) 13.dp else 22.dp),
+            .padding(horizontal = if (texto == null) 14.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        if (icono != null) Icon(icono, null, tint = tinta, modifier = Modifier.size(22.dp))
+        if (icono != null) Icon(icono, null, tint = tinta, modifier = Modifier.size(20.dp))
         if (icono != null && texto != null) Spacer(Modifier.width(8.dp))
         if (texto != null && fxOn("textmorph")) TextoMorph(texto, MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = tinta)
         else if (texto != null) LText(
@@ -134,55 +134,12 @@ fun BotonExpresivo(
     }
 }
 
-/**
- * Control segmentado (como el de iOS, con los grises de las hojas de Mochy): una pista redonda con una píldora clara
- * que se desliza con un muelle hasta la opción elegida. La posición se lee al dibujar (no recompone al moverse).
- */
+/** Escoger una entre pocas: la pieza de toda la app ([co.saerling.rutas.ui.rutas.Segmentado]). */
 @Composable
 fun GrupoBotones(opciones: List<String>, elegida: Int, onElegir: (Int) -> Unit, modifier: Modifier = Modifier) {
     if (opciones.isEmpty()) return
-    if (fxOn("segmented")) { Box(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides LectorColors.Text) { SegmentadoDeslizante(opciones, elegida, onElegir, color = MaterialTheme.colorScheme.primary) } }; return }
-    val pos = remember { Animatable(elegida.toFloat()) }
-    androidx.compose.runtime.LaunchedEffect(elegida) {
-        if (Mov.reducido) pos.snapTo(elegida.toFloat())
-        else pos.animateTo(elegida.toFloat(), spring(dampingRatio = 0.82f, stiffness = 520f))
-    }
-    val pista = co.saerling.rutas.ui.mochy.sheet.MenuRowSurface
-    val pildora = if (TemaActual.oscuro) Color.White.copy(alpha = 0.16f) else Color.White
-    val n = opciones.size
-    Box(
-        modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(50)).background(pista)
-            .drawBehind {
-                val m = 3.dp.toPx()
-                val w = (size.width - m * 2) / n
-                val x = m + w * pos.value.coerceIn(0f, (n - 1).toFloat())
-                drawRoundRect(
-                    pildora, Offset(x, m), androidx.compose.ui.geometry.Size(w, size.height - m * 2),
-                    androidx.compose.ui.geometry.CornerRadius((size.height - m * 2) / 2f),
-                )
-            }
-            .padding(3.dp),
-    ) {
-        Row(Modifier.fillMaxSize()) {
-            opciones.forEachIndexed { i, t ->
-                val sel = i == elegida
-                val tinta by animateColorAsState(if (sel) LectorColors.Text else LectorColors.Muted, Muelles.efectos(), label = "tinta")
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
-                        .clickable(remember { MutableInteractionSource() }, null) { if (!sel) { Tacto.tic(); onElegir(i) } },
-                    Alignment.Center,
-                ) {
-                    LText(
-                        t, MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 14.sp,
-                            fontWeight = if (sel) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
-                        ),
-                        color = tinta, maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
+    if (fxOn("segmented")) { Box(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides LectorColors.Text) { SegmentadoDeslizante(opciones, elegida, onElegir, color = LectorColors.Text) } }; return }
+    co.saerling.rutas.ui.rutas.Segmentado(opciones, elegida, modifier, alElegir = onElegir)
 }
 
 /**

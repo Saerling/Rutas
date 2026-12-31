@@ -60,6 +60,7 @@ object Guardados {
     fun ponerTrabajo(p: Place?) = guardar(datos.copy(trabajo = p))
     fun recordar(p: Place) = guardar(datos.copy(recientes = (listOf(p) + datos.recientes.filterNot { it.id == p.id && it.name == p.name }).take(8)))
 
+    fun ponerRecientes(l: List<Place>) = guardar(datos.copy(recientes = l))
     fun recordarBusqueda(t: String) {
         val texto = t.trim()
         if (texto.length < 2) return

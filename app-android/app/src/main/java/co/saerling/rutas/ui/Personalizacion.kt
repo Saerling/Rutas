@@ -118,17 +118,17 @@ import kotlin.math.roundToInt
 // ───────────── Medidas y estilos de Mochy (CustomisationCards.kt) ─────────────
 
 /** Cuánto entran las tarjetas desde los lados de la pantalla. */
-private val MargenPagina = 24.dp
+private val MargenPagina = 16.dp
 /** A partir de aquí la página deja de ensancharse (en tablet se lee como un móvil ancho). */
 private val AnchoMaxPagina = 680.dp
 /** El slider del redondeo va de esquina recta a esto (dp). */
 private const val RadioMaxPortada = 45f
 
-private val FormaTarjeta = RoundedCornerShape(22.dp)
-private val FormaTarjetaSlider = RoundedCornerShape(20.dp)
+private val FormaTarjeta get() = SuaveShape(26.dp)
+private val FormaTarjetaSlider get() = SuaveShape(26.dp)
 private val AltoTarjetaRedondeo = 186.dp
 private val AltoTarjetaEstilo = 187.dp
-private val SangriaTexto = 22.dp
+private val SangriaTexto = 18.dp
 
 // La esquina de portada de muestra: pegada arriba a la derecha de la tarjeta, de este tamaño.
 private val AnchoMuestra = 146.dp
@@ -155,12 +155,12 @@ private object ColP {
     val Fila get() = LectorColors.CardHigh
     val Marco get() = LectorColors.PillFill
     val Texto get() = LectorColors.Text
-    val Arte get() = Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x38FFFFFF)))
-    val ArteClaro get() = Color(0x80FFFFFF)
+    val Arte get() = if (TemaActual.oscuro) Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x38FFFFFF))) else Brush.verticalGradient(listOf(Color(0xFFD9D5C8), Color(0xFFC9C4B4)))
+    val ArteClaro get() = if (TemaActual.oscuro) Color(0x80FFFFFF) else Color(0xFFBDB7A5)
     val Tinta get() = LectorColors.Text.copy(alpha = 0.92f)
     val Hueso get() = LectorColors.Text.copy(alpha = 0.2f)
     val HuesoTenue get() = LectorColors.Text.copy(alpha = 0.1f)
-    val Muestra get() = Color(0xFFD9D9D9)
+    val Muestra get() = if (TemaActual.oscuro) Color(0xFFD9D9D9) else Color(0xFFCFCABB)
 }
 
 /** Las velocidades en las que se para el slider de animación, de la más lenta a la más rápida (las de Mochy). */
@@ -198,7 +198,7 @@ fun PersonalizacionScreen(almacen: Almacen, onBack: () -> Unit, onBibliotecaFx: 
     val abajo = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val vistas = SeccionP.entries.filter { it.coincide(q) }
     Box(
-        Modifier.fillMaxSize().fondoLuz().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().background(LectorColors.Bg).verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -260,7 +260,7 @@ private fun ContenidoSeccion(s: SeccionP, almacen: Almacen, onBibliotecaFx: () -
             }
             Spacer(Modifier.height(11.dp))
             BotonExpresivo("Ver animación", Icons.Rounded.Refresh, {
-                if (MovimientoReducido.activo) Avisos.mostrar("Tienes las animaciones apagadas") else if (Aspecto.arranque == AnimArranque.NINGUNA) Avisos.mostrar("Con «Ninguna» la app abre directo") else ArranqueRevelado.repetir++
+                if (MovimientoReducido.activo) Avisos.mostrar("Tienes las animaciones apagadas") else if (Aspecto.arranque == AnimArranque.NINGUNA) Avisos.mostrar("Con «Ninguna» la app abre directo") else PortadaRutas.repetir()
             }, estilo = EstiloBoton.TONAL)
         }
         SeccionP.RESPUESTA -> Column {
@@ -572,16 +572,18 @@ private fun radioEscalado(r: Dp, e: Float): Dp = (r * e).coerceIn(0.dp, 14.dp)
 
 @Composable
 private fun TemaPrevia(m: ModoTema) {
-    // Cada tema con los tres tonos de su luz.
-    val cual = when (m) { ModoTema.CLARO, ModoTema.SISTEMA -> 0; ModoTema.OSCURO_PURO -> 1; ModoTema.OSCURO -> 2; ModoTema.NORD -> 3 }
-    fun tono(t: Triple<Float, Float, Float>) = Color(t.first / 255f, t.second / 255f, t.third / 255f)
-    val p = PaletaLuz.Paginas[cual]
-    val fin = if (m == ModoTema.SISTEMA) PaletaLuz.Paginas[1] else p
-    val fondo = Brush.linearGradient(listOf(tono(p.fondo), tono(p.medio), tono(p.brillo).let { if (m == ModoTema.SISTEMA) tono(fin.medio) else it }, tono(fin.fondo)))
-    val tarjeta = Color.White.copy(alpha = if (m == ModoTema.OSCURO_PURO || m == ModoTema.OSCURO) .1f else .16f)
-    val texto = Color.White
+    // Cada tema con su papel, su tarjeta y su tinta; el del sistema, mitad y mitad.
+    class Papel(val fondo: Color, val tarjeta: Color, val tinta: Color)
+    val dia = Papel(Color(0xFFF4F2EA), Color(0xFFFFFEFA), Color(0xFF171611))
+    val p = when (m) {
+        ModoTema.CLARO -> dia; ModoTema.OSCURO_PURO -> Papel(Color.Black, Color(0xFF171719), Color(0xFFF3F2EE))
+        ModoTema.OSCURO -> Papel(Color(0xFF0C0C0E), Color(0xFF1E1E21), Color(0xFFF3F2EE)); ModoTema.NORD -> Papel(Color(0xFF2E3440), Color(0xFF3B4252), Color(0xFFECEFF4))
+        ModoTema.SISTEMA -> Papel(Color(0xFFF4F2EA), Color(0xFF8A887F), Color(0xFFF3F2EE))
+    }
+    val fondo = if (m == ModoTema.SISTEMA) Brush.horizontalGradient(0f to dia.fondo, .5f to dia.fondo, .5f to Color(0xFF0C0C0E), 1f to Color(0xFF0C0C0E)) else Brush.horizontalGradient(listOf(p.fondo, p.fondo))
+    val tarjeta = p.tarjeta; val texto = p.tinta
     Column(Modifier.fillMaxSize().background(fondo).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(50.dp, 7.dp).background(texto, RoundedCornerShape(50)))
+        Box(Modifier.size(50.dp, 7.dp).background(if (m == ModoTema.SISTEMA) dia.tinta else texto, RoundedCornerShape(50)))
         repeat(3) {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(tarjeta).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(14.dp).background(texto.copy(alpha = 0.35f), CircleShape))

@@ -63,11 +63,14 @@ fun DrawScope.signo(centro: Offset, r: Float, color: Color = Color.White, junto:
     }
 }
 
+/** El signo ocupa el 58 % del ícono. */
+internal const val RADIO_EN_ICONO = .3f
+
 /** El ícono de la app en pequeño: el signo en blanco sobre su luz, en un cuadrado de esquinas redondas. */
 @Composable
-fun LogoApp(modifier: Modifier = Modifier, lado: Dp = 34.dp) {
+fun LogoApp(modifier: Modifier = Modifier, lado: Dp = 42.dp) {
     Box(modifier.size(lado).clip(SuaveShape(lado * .31f)), Alignment.Center) {
         Image(painterResource(R.drawable.ic_luz), "Rutas", Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-        Canvas(Modifier.matchParentSize()) { signo(center, size.minDimension * .3f) }
+        Canvas(Modifier.matchParentSize()) { signo(center, size.minDimension * RADIO_EN_ICONO) }
     }
 }

@@ -119,21 +119,21 @@ private val EsquemaPuro = darkColorScheme(
     scrim = Color.Black,
 )
 
-// Oscuro "normal": casi negro con texto cálido, como Plata.
+// Oscuro "normal": casi negro con texto cálido.
 private val EsquemaOscuro = EsquemaPuro.copy(
-    background = Color(0xFF0B0B0C),
-    onBackground = Color(0xFFF3F1EC),
-    surface = Color(0xFF0B0B0C),
-    onSurface = Color(0xFFF3F1EC),
-    surfaceDim = Color(0xFF0B0B0C),
-    surfaceContainerLowest = Color(0xFF0B0B0C),
-    surfaceContainerLow = Color(0xFF131316),
-    surfaceContainer = Color(0xFF151518),
-    surfaceContainerHigh = Color(0xFF1C1C20),
-    surfaceContainerHighest = Color(0xFF24242A),
-    surfaceVariant = Color(0xFF151518),
-    onSurfaceVariant = Color(0xFF8F8D87),
-    outlineVariant = Color(0xFF24242A),
+    background = Color(0xFF0C0C0E),
+    onBackground = Color(0xFFF3F2EE),
+    surface = Color(0xFF0C0C0E),
+    onSurface = Color(0xFFF3F2EE),
+    surfaceDim = Color(0xFF0C0C0E),
+    surfaceContainerLowest = Color(0xFF0C0C0E),
+    surfaceContainerLow = Color(0xFF121214),
+    surfaceContainer = Color(0xFF171719),
+    surfaceContainerHigh = Color(0xFF1D1D20),
+    surfaceContainerHighest = Color(0xFF242326),
+    surfaceVariant = Color(0xFF171719),
+    onSurfaceVariant = Color(0xFFA5A39D),
+    outlineVariant = Color(0xFF29292D),
 )
 
 // Nord (nordtheme.com): el tema opcional, azul pizarra con texto de nieve.
@@ -146,45 +146,45 @@ private val EsquemaNord = EsquemaPuro.copy(
     surfaceBright = Color(0xFF4C566A),
     surfaceDim = Color(0xFF2E3440),
     surfaceContainerLowest = Color(0xFF2E3440),
-    surfaceContainerLow = Color(0xFF353C4A),
+    surfaceContainerLow = Color(0xFF343B49),
     surfaceContainer = Color(0xFF3B4252),
     surfaceContainerHigh = Color(0xFF434C5E),
     surfaceContainerHighest = Color(0xFF4C566A),
     surfaceVariant = Color(0xFF3B4252),
-    onSurfaceVariant = Color(0xFFB9C2D3),
+    onSurfaceVariant = Color(0xFFC2CAD8),
     outline = Color(0xFF616E88),
     outlineVariant = Color(0xFF434C5E),
 )
 
-// Claro de Mochy (negro sobre blanco), con los grises de Shiori.
+// Claro: crema con tinta casi negra.
 private val EsquemaClaro = lightColorScheme(
     primary = Color.Black,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0E0E0),
-    onPrimaryContainer = Color.Black,
-    secondary = Color(0xFF333333),
+    primaryContainer = Color(0xFFEAE7DC),
+    onPrimaryContainer = Color(0xFF171611),
+    secondary = Color(0xFF625F55),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCCCCCC),
-    onSecondaryContainer = Color.Black,
-    tertiary = Color(0xFF333333),
+    secondaryContainer = Color(0xFFEAE7DC),
+    onSecondaryContainer = Color(0xFF171611),
+    tertiary = Color(0xFF625F55),
     onTertiary = Color.White,
-    background = Color(0xFFF4F2EC),
-    onBackground = Color(0xFF17150F),
-    surface = Color(0xFFF4F2EC),
-    onSurface = Color(0xFF17150F),
-    surfaceVariant = Color(0xFFEFE9DC),
-    onSurfaceVariant = Color(0xFF6C675C),
-    surfaceTint = Color.White,
-    surfaceBright = Color.White,
-    surfaceDim = Color(0xFFE3DCCD),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color.White,
-    surfaceContainer = Color(0xFFFFFDF8),
-    surfaceContainerHigh = Color(0xFFEFE9DC),
-    surfaceContainerHighest = Color(0xFFE3DCCD),
-    outline = Color(0xFFB9B4AE),
-    outlineVariant = Color(0xFFE3DCCD),
-    error = Color(0xFFD32F2F),
+    background = Color(0xFFF4F2EA),
+    onBackground = Color(0xFF171611),
+    surface = Color(0xFFF4F2EA),
+    onSurface = Color(0xFF171611),
+    surfaceVariant = Color(0xFFEAE7DC),
+    onSurfaceVariant = Color(0xFF625F55),
+    surfaceTint = Color(0xFFFFFEFA),
+    surfaceBright = Color(0xFFFFFEFA),
+    surfaceDim = Color(0xFFE3DFD2),
+    surfaceContainerLowest = Color(0xFFFFFEFA),
+    surfaceContainerLow = Color(0xFFFFFEFA),
+    surfaceContainer = Color(0xFFFFFEFA),
+    surfaceContainerHigh = Color(0xFFF0EDE3),
+    surfaceContainerHighest = Color(0xFFEAE7DC),
+    outline = Color(0xFFB5B1A5),
+    outlineVariant = Color(0xFFDFDBCF),
+    error = Color(0xFFA8392B),
 )
 
 // Geist en todo, con peso medio y el interletrado apenas cerrado (igual que LectorType).
@@ -219,10 +219,8 @@ fun LectorTheme(
     content: @Composable () -> Unit,
 ) {
     val base = if (nord) EsquemaNord else if (!oscuro) EsquemaClaro else if (puro) EsquemaPuro else EsquemaOscuro
-    // El acento elegido (por defecto el gris claro monocromo de Mochy) sustituye al primario; el resto no cambia.
-    // De día la luz es naranja y en Nord es un gris medio: el acento se aclara hasta que un ícono de ese color se vea encima.
-    val minimo = if (nord) .4f else if (co.saerling.rutas.ui.TemaActual.dia) .5f else if (!puro) .28f else 0f
-    val esquema = remember(base, acento, minimo) { val a = aclarar(acento, minimo); base.copy(primary = a, onPrimary = textoSobre(a)) }
+    // El acento elegido sustituye al primario, ajustado para que letra e íconos de ese color se lean sobre las tarjetas.
+    val esquema = remember(base, acento, oscuro, nord) { val a = if (oscuro) aclarar(acento, if (nord) .4f else .3f) else oscurecer(acento, .15f); base.copy(primary = a, onPrimary = textoSobre(a)) }
     androidx.compose.runtime.CompositionLocalProvider(LocalAcento provides acento) {
         MaterialTheme(
             colorScheme = esquema,
@@ -232,7 +230,13 @@ fun LectorTheme(
     }
 }
 
-/** El acento tal como lo elegiste, sin aclarar: para rellenos grandes, como la tarjeta de TuLlave. */
+private fun oscurecer(c: Color, maximo: Float): Color {
+    var f = 0f; var r = c
+    while (r.luminance() > maximo && f < 1f) { f += .04f; r = androidx.compose.ui.graphics.lerp(c, Color.Black, f) }
+    return r
+}
+
+/** El acento tal como lo elegiste, sin ajustar: para rellenos grandes, como la tarjeta de TuLlave. */
 val LocalAcento = androidx.compose.runtime.staticCompositionLocalOf { Paletas.porDefecto.color }
 
 private fun aclarar(c: Color, minimo: Float): Color {

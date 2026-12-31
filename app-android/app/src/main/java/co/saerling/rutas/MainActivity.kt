@@ -107,21 +107,24 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun App(almacen: Almacen, alCambiarTema: (Boolean) -> Unit) {
+    // La luz solo va al abrir: se enciende y se encoge hasta el ícono. Con un atajo del ícono, apenas se enciende se quita.
     var arranque by rememberSaveable { mutableStateOf(true) }
-    // La portada de Cerca se enciende sola; con un atajo del ícono, o al repetirla, la apertura va encima de lo que haya.
-    var tapa by remember { mutableStateOf(co.saerling.rutas.ui.rutas.Atajo.pedido != null) }
-    remember { if (arranque && !MovimientoReducido.activo && Aspecto.arranque != AnimArranque.NINGUNA) ArranqueRevelado.valor = 0f; if (arranque) PortadaRutas.sobreLuz = !tapa; Unit }
-    val vez = remember { ArranqueRevelado.repetir }
-    LaunchedEffect(ArranqueRevelado.repetir) { if (ArranqueRevelado.repetir > vez && !MovimientoReducido.activo && Aspecto.arranque != AnimArranque.NINGUNA) { ArranqueRevelado.valor = 0f; tapa = true; arranque = true } }
+    remember {
+        if (arranque && Aspecto.arranque != AnimArranque.NINGUNA) {
+            if (!MovimientoReducido.activo) ArranqueRevelado.valor = 0f
+            PortadaRutas.abrir(if (co.saerling.rutas.ui.rutas.Atajo.pedido != null) PortadaRutas.Motivo.ATAJO else PortadaRutas.Motivo.APERTURA)
+        }
+        arranque = false
+    }
     val sistemaOscuro = isSystemInDarkTheme()
-    // Toda la app va sobre la luz, con letra clara: el tema solo decide si está encendida (día), casi apagada o en Nord.
     val dia = when (almacen.modoTema) { ModoTema.SISTEMA -> !sistemaOscuro; ModoTema.CLARO -> true; else -> false }
-    val oscuro = true
+    val oscuro = !dia
     val nord = almacen.modoTema == ModoTema.NORD
     val puro = almacen.modoTema != ModoTema.OSCURO && !nord
     SideEffect { TemaActual.dia = dia; TemaActual.puro = puro; TemaActual.nord = nord }
-    // La hora y la batería, siempre en blanco.
-    LaunchedEffect(Unit) { alCambiarTema(true) }
+    // Sobre la luz de la portada, la hora y la batería van en blanco aunque el tema sea claro.
+    val barrasClaras = oscuro || PortadaRutas.blanca
+    LaunchedEffect(barrasClaras) { alCambiarTema(barrasClaras) }
     LectorTheme(acento = colorDePaleta(almacen.paleta, oscuro), oscuro = oscuro, puro = puro, nord = nord) {
         @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
         CompositionLocalProvider(
@@ -139,7 +142,7 @@ fun App(almacen: Almacen, alCambiarTema: (Boolean) -> Unit) {
                     }
                 }) { RutasApp(almacen) }
                 co.saerling.rutas.ui.mochy.sheet.PopupSheetBackdrop()
-                if (arranque) key(ArranqueRevelado.repetir) { ArranqueOverlay(tapa, repetida = ArranqueRevelado.repetir > vez) { arranque = false; tapa = false } }
+                PortadaCapa()
                 DialogoActualizacion()
             }
         }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Info
 
 enum class SettingsGroupStyle {
@@ -97,7 +99,7 @@ private fun ClassicItems(items: List<SettingsItem>) {
                 exit = shrinkVertically(animationSpec = tween(300)) + fadeOut(animationSpec = tween(300))
             ) {
 
-                val shape = RoundedCornerShape(20.dp)
+                val shape = co.saerling.rutas.ui.SuaveShape(26.dp)
 
                 Card(
                     modifier = Modifier
@@ -139,14 +141,17 @@ private fun GroupedItems(items: List<SettingsItem>) {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = co.saerling.rutas.ui.SuaveShape(26.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, co.saerling.rutas.ui.LectorColors.GlassBorder),
         colors = CardDefaults.cardColors(
             containerColor = SearchColors.Field
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(modifier = Modifier.padding(vertical = 6.dp)) {
-            clusters.forEach { cluster ->
+        Column(modifier = Modifier.padding(6.dp)) {
+            clusters.forEachIndexed { i, cluster ->
+                // Rutas: una línea fina entre filas, desde donde empieza el texto.
+                if (i > 0 && cluster.parent.isVisible) Box(Modifier.padding(start = if (cluster.parent.icon != null) 58.dp else 12.dp).fillMaxWidth().height(1.dp).background(co.saerling.rutas.ui.LectorColors.Linea))
                 AnimatedVisibility(
                     visible = cluster.parent.isVisible,
                     enter = expandVertically(animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)),
@@ -175,7 +180,7 @@ private fun ClusterRows(cluster: ItemCluster) {
     )
 
     // Expanded sub-menu background slightly brighter than accent surface
-    val pillColor = Color(0xFF282830).copy(alpha = pillAlpha)
+    val pillColor = co.saerling.rutas.ui.LectorColors.CardHigh.copy(alpha = pillAlpha * .6f)
 
     Box(
         modifier = Modifier
@@ -243,16 +248,17 @@ private fun SettingsItemRow(
                     { TopToaster.show(full, iconRes = androidx.compose.material.icons.Icons.Rounded.Info) }
                 },
             )
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .heightIn(min = 60.dp)
+            .padding(start = if (item.icon != null) 8.dp else 12.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
 
         item.icon?.let { icon ->
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(Color(0xFFE5E5EA)),
+                    .size(44.dp)
+                    .clip(co.saerling.rutas.ui.SuaveShape(14.dp))
+                    .background(co.saerling.rutas.ui.LectorColors.CardHigh),
                 contentAlignment = Alignment.Center
             ) {
                 if (item.showBadge) {
@@ -268,9 +274,9 @@ private fun SettingsItemRow(
                                 painter = icon,
                                 contentDescription = null,
                                 tint = if (!item.enabled)
-                                    Color(0xFF1C1C1E).copy(alpha = 0.38f)
+                                    co.saerling.rutas.ui.LectorColors.Text.copy(alpha = 0.38f)
                                 else
-                                    Color(0xFF1C1C1E),
+                                    co.saerling.rutas.ui.LectorColors.Text,
                                 modifier = Modifier.size(20.dp)
                             )
                         } else {
@@ -288,10 +294,10 @@ private fun SettingsItemRow(
                             painter = icon,
                             contentDescription = null,
                             tint = if (!item.enabled)
-                                Color(0xFF1C1C1E).copy(alpha = 0.38f)
+                                co.saerling.rutas.ui.LectorColors.Text.copy(alpha = 0.38f)
                             else
-                                Color(0xFF1C1C1E),
-                            modifier = Modifier.size(16.dp)
+                                co.saerling.rutas.ui.LectorColors.Text,
+                            modifier = Modifier.size(20.dp)
                         )
                     } else {
                         Image(
@@ -304,18 +310,14 @@ private fun SettingsItemRow(
                 }
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(12.dp))
         }
 
         Column(
             modifier = Modifier.weight(1f)
         ) {
 
-            val titleBaseStyle = if (style == SettingsGroupStyle.Grouped) {
-                MaterialTheme.typography.titleSmall
-            } else {
-                MaterialTheme.typography.titleMedium
-            }
+            val titleBaseStyle = co.saerling.rutas.ui.LectorType.Fila
             val titleColor = when {
                 !item.enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                 // Rutas: el título en el color del texto también en «Grouped», para que se distinga del detalle gris.
@@ -335,7 +337,7 @@ private fun SettingsItemRow(
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = item.descriptionText,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = co.saerling.rutas.ui.LectorType.Label,
                     color = descColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -344,7 +346,7 @@ private fun SettingsItemRow(
                 item.description?.let { desc ->
                     Spacer(modifier = Modifier.height(2.dp))
                     ProvideTextStyle(
-                        MaterialTheme.typography.labelMedium.copy(color = descColor)
+                        co.saerling.rutas.ui.LectorType.Label.copy(color = descColor)
                     ) {
 
                         desc()
@@ -354,8 +356,13 @@ private fun SettingsItemRow(
         }
 
         item.trailingContent?.let { trailing ->
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             trailing()
+        }
+        // Rutas: lo que abre algo lleva su flecha.
+        if (item.trailingContent == null && item.onClick != null) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(androidx.compose.material.icons.Icons.Rounded.ChevronRight, null, tint = co.saerling.rutas.ui.LectorColors.Tenue, modifier = Modifier.size(20.dp))
         }
     }
 }

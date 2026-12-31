@@ -53,42 +53,45 @@ object EstilosMapa {
     const val OSCURO = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
     fun actual() = OSCURO
 
-    /** Lo hondo del mapa en cada luz (día, noche, noche, Nord). De noche se queda como viene. */
-    private val bases = intArrayOf(0xFF1D0805.toInt(), 0, 0, 0xFF171B23.toInt())
-    private val claros = intArrayOf(0xFFFFE4D6.toInt(), 0, 0, 0xFFD8DEE9.toInt())
-    val base: Int get() = bases[TemaActual.luz].let { if (it == 0) 0xFF0B0B0C.toInt() else it }
+    /** El papel del mapa en cada tema: fondo, edificios, vías, verdes, agua y letra. */
+    private class Tinta(val fondo: Int, val edificio: Int, val via: Int, val verde: Int, val agua: Int, val letra: Int)
+    private val Dia = Tinta(0xFFE9E7DE.toInt(), 0xFFDCD9CD.toInt(), 0xFFFBFAF5.toInt(), 0xFFD6D9C4.toInt(), 0xFFC9D3D6.toInt(), 0xFF5F5B50.toInt())
+    private val Noche = Tinta(0xFF161618.toInt(), 0xFF212124.toInt(), 0xFF303036.toInt(), 0xFF1A241C.toInt(), 0xFF101215.toInt(), 0xFFA5A39D.toInt())
+    private val Nord = Tinta(0xFF2B313D.toInt(), 0xFF343B49.toInt(), 0xFF454E60.toInt(), 0xFF303A3C.toInt(), 0xFF242A35.toInt(), 0xFFC3CBD9.toInt())
+    private val tinta get() = if (!TemaActual.oscuro) Dia else if (TemaActual.nord) Nord else Noche
+    val base: Int get() = tinta.fondo
+    val edificio: Int get() = tinta.edificio
+    val via: Int get() = tinta.via
 
     /**
-     * Tiñe los grises del mapa con el tono de la luz: cálido de día y azul en Nord, con los nombres un poco más claros.
-     * Solo toca colores fijos del estilo; las rutas, los buses y el tráfico se ponen después y conservan el suyo.
+     * Pinta el mismo estilo (el oscuro de CARTO, el que guarda la descarga sin conexión) con los tonos del tema: papel
+     * crema de día, gris hondo de noche y azul en Nord. Solo toca lo que trae el estilo: las rutas, los buses y el
+     * tráfico se ponen después y conservan su color.
      */
     fun tenir(s: Style) {
-        val i = TemaActual.luz
-        if (bases[i] == 0) return
-        fun tinte(c: Int, brillo: Float = 1.05f): Int {
-            val l = (0.2126f * AColor.red(c) + 0.7152f * AColor.green(c) + 0.0722f * AColor.blue(c)) / 255f
-            val f = ((l - .05f) * brillo).coerceIn(0f, 1f)
-            fun k(a: Int, b: Int) = (a + (b - a) * f).toInt().coerceIn(0, 255)
-            return AColor.argb(AColor.alpha(c), k(AColor.red(bases[i]), AColor.red(claros[i])), k(AColor.green(bases[i]), AColor.green(claros[i])), k(AColor.blue(bases[i]), AColor.blue(claros[i])))
-        }
+        val t = tinta
         for (capa in s.layers) runCatching {
+            val id = capa.id.lowercase()
             when (capa) {
-                is org.maplibre.android.style.layers.BackgroundLayer -> capa.setProperties(org.maplibre.android.style.layers.PropertyFactory.backgroundColor(tinte(capa.backgroundColorAsInt)))
-                is org.maplibre.android.style.layers.FillLayer -> capa.setProperties(org.maplibre.android.style.layers.PropertyFactory.fillColor(tinte(capa.fillColorAsInt)))
-                is LineLayer -> capa.setProperties(lineColor(tinte(capa.lineColorAsInt)))
-                is SymbolLayer -> capa.setProperties(textColor(tinte(capa.textColorAsInt, 1.5f)), textHaloColor(tinte(capa.textHaloColorAsInt)))
+                is org.maplibre.android.style.layers.BackgroundLayer -> capa.setProperties(org.maplibre.android.style.layers.PropertyFactory.backgroundColor(t.fondo))
+                is org.maplibre.android.style.layers.FillLayer -> capa.setProperties(org.maplibre.android.style.layers.PropertyFactory.fillColor(when {
+                    "water" in id -> t.agua
+                    "park" in id || "landcover" in id || "wood" in id || "grass" in id -> t.verde
+                    else -> t.edificio
+                }))
+                is LineLayer -> capa.setProperties(lineColor(when { "water" in id -> t.agua; "case" in id || "rail" in id || "boundary" in id || "building" in id -> t.edificio; else -> t.via }))
+                is SymbolLayer -> capa.setProperties(textColor(t.letra), textHaloColor(t.fondo))
             }
         }
     }
 }
-private typealias AColor = android.graphics.Color
 
-/** Colores de cada parte del sistema: los de Paradero (src/theme/palettes.ts), los mismos de los buses del mapa. */
+/** Colores de cada parte del sistema, los mismos de los buses del mapa; de noche, dos un poco más claros. */
 fun colorSistema(s: String?): Color = when (s) {
-    "troncal" -> Color(0xFFC8323C)
+    "troncal" -> Color(0xFFC42F38)
     "dual" -> Color(0xFFD9733A)
-    "zonal_urbano" -> Color(0xFF3D63C9)
-    "alimentador" -> Color(0xFF4E9A55)
+    "zonal_urbano" -> if (TemaActual.oscuro) Color(0xFF3D66D6) else Color(0xFF2F5BD0)
+    "alimentador" -> if (TemaActual.oscuro) Color(0xFF3FA862) else Color(0xFF2E8B4B)
     "zonal_complementario" -> Color(0xFFC99A2E)
     "zonal_especial" -> Color(0xFF7C62B0)
     "transmicable" -> Color(0xFF2C8C84)
@@ -103,7 +106,7 @@ data class PuntoMapa(val id: String, val lat: Double, val lon: Double, val fuert
 data class TramoMapa(val puntos: List<List<Double>>, val color: Color, val discontinuo: Boolean = false)
 
 /** En las capturas de prueba (Robolectric) no hay motor de mapas: se pinta un mapa de mentira. */
-object ModoPrueba { var activo = false; var mapaAbierto = false; var enPagina = false }
+object ModoPrueba { var activo = false; var mapaAbierto = false }
 
 private fun iniciarMapLibre(c: Context) = MapLibre.getInstance(c.applicationContext)
 
@@ -277,8 +280,8 @@ fun Mapa(
             s.addSource(org.maplibre.android.style.sources.RasterSource("flujo",
                 org.maplibre.android.style.sources.TileSet("2.2.0", co.saerling.rutas.data.Api.mosaicosTrafico(TemaActual.oscuro)).apply { minZoom = 10f; maxZoom = 18f }, 256))
             s.addLayer(org.maplibre.android.style.layers.RasterLayer("flujo", "flujo").withProperties(rasterOpacity(0.85f),
-                // El verde de TomTom es oscuro y se perdía sobre el mapa: más vivo y más claro.
-                org.maplibre.android.style.layers.PropertyFactory.rasterSaturation(.35f), org.maplibre.android.style.layers.PropertyFactory.rasterBrightnessMin(.12f), visibility(if (flujoActual.value) "visible" else "none")))
+                // De noche, el verde de TomTom es oscuro y se perdía sobre el mapa: más vivo y más claro.
+                org.maplibre.android.style.layers.PropertyFactory.rasterSaturation(if (TemaActual.oscuro) .35f else .1f), org.maplibre.android.style.layers.PropertyFactory.rasterBrightnessMin(if (TemaActual.oscuro) .12f else 0f), visibility(if (flujoActual.value) "visible" else "none")))
             s.addLayer(LineLayer("incidentes-linea", "incidentes").withProperties(
                 lineColor(Expression.get("color")), lineWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(11, 2.5f), Expression.stop(16, 7f))),
                 lineOpacity(0.9f), lineCap("round"), lineJoin("round"),
@@ -292,7 +295,7 @@ fun Mapa(
                 s.addLayer(org.maplibre.android.style.layers.FillExtrusionLayer("edificios", "carto").apply {
                     sourceLayer = "building"; minZoom = 14.5f
                     setProperties(
-                        fillExtrusionColor(when (TemaActual.luz) { 0 -> 0xFF3A1A12.toInt(); 3 -> 0xFF2A313D.toInt(); else -> 0xFF1E1F23.toInt() }),
+                        fillExtrusionColor(EstilosMapa.edificio),
                         fillExtrusionHeight(Expression.coalesce(Expression.get("render_height"), Expression.literal(9))),
                         fillExtrusionBase(Expression.coalesce(Expression.get("render_min_height"), Expression.literal(0))),
                         fillExtrusionOpacity(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(14.5, 0f), Expression.stop(16, 0.85f))),
@@ -590,8 +593,8 @@ fun Mapa(
 
 @Composable
 private fun MapaFalso(modifier: Modifier, puntos: List<PuntoMapa>, tramos: List<TramoMapa>, buses: List<Bus>, entorno: EntornoMapa?) {
-    val fondo = when (TemaActual.luz) { 0 -> Color(0xFF1D0805); 3 -> Color(0xFF171B23); else -> Color(0xFF17181A) }
-    val calle = when (TemaActual.luz) { 0 -> Color(0xFF3B1D15); 3 -> Color(0xFF2C3440); else -> Color(0xFF26272A) }
+    val fondo = Color(EstilosMapa.base)
+    val calle = Color(EstilosMapa.via)
     val ctx = LocalContext.current
     val oscuro = TemaActual.oscuro
     val iconos = remember(puntos, oscuro) { puntos.associate { it.id to IconosMapa.placa(ctx, it.estacion, it.fuerte, oscuro).asImageBitmap() } }
@@ -636,8 +639,9 @@ private fun desplazamientoEtiqueta(): Expression {
 
 /** Cómo va el tráfico según la velocidad de los buses en tráfico mixto (las paradas incluidas). */
 fun nivelTrafico(kmh: Int) = when { kmh >= 15 -> "fluido"; kmh >= 8 -> "moderado"; else -> "lento" }
-fun colorTrafico(nivel: String?): Color = when (nivel) { "fluido" -> Color(0xFF45CC72); "moderado" -> Color(0xFFF7B04A); "lento" -> Color(0xFFF26166); else -> Color(0xFF8E8E93) }
-/** El mismo nivel para una letra: los tonos que se leen sobre la luz. */
+fun colorTrafico(nivel: String?): Color = when (nivel) { "fluido" -> if (TemaActual.oscuro) Color(0xFF45CC72) else Color(0xFF3F9A5C); "moderado" -> if (TemaActual.oscuro) Color(0xFFF7B04A) else Color(0xFFDD9430)
+    "lento" -> if (TemaActual.oscuro) Color(0xFFF26166) else Color(0xFFCC4439); else -> Color(0xFF8E8E93) }
+/** El mismo nivel para una letra: los tonos que se leen sobre el papel. */
 fun letraTrafico(nivel: String?): Color = when (nivel) { "fluido" -> LectorColors.Bien; "moderado" -> LectorColors.Tarde; "lento" -> LectorColors.Error; else -> LectorColors.Muted }
 private fun hexTrafico(nivel: String?) = String.format("#%06X", 0xFFFFFF and colorTrafico(nivel).toArgb())
 
@@ -654,7 +658,7 @@ fun colorIncidente(tipo: String, magnitud: Int): Color = when (tipo) {
     else -> when (magnitud) { 3, 4 -> Color(0xFFB4232A); 2 -> Color(0xFFE5484D); else -> Color(0xFFF2A33D) }
 }
 
-/** El mismo aviso para un ícono en la página: los tonos que se leen sobre la luz. */
+/** El mismo aviso para un ícono en la página: los tonos que se leen sobre el papel. */
 fun letraIncidente(tipo: String, magnitud: Int): Color = when (tipo) {
     "cierre", "accidente" -> LectorColors.Error; "obra" -> LectorColors.Tarde
     else -> if (magnitud >= 2) LectorColors.Error else LectorColors.Tarde
