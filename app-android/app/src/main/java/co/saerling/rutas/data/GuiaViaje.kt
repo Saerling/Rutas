@@ -346,19 +346,19 @@ object GuiaViaje {
         is Guia.Caminando -> it.legs[g.tramo].let { l ->
             val p = l.pasosLimpios().getOrNull(g.paso)
             if (p != null) "En ${redondo(g.metrosPaso)} m, ${(GIROS_GUIA[p.turn] ?: "sigue derecho").replaceFirstChar { c -> c.lowercase() }}" to
-                listOfNotNull(p.street.takeIf { s -> s.isNotBlank() }?.let { s -> "por $s" }, "${redondo(g.metros)} m hasta ${l.to.name}").joinToString(" · ")
+                listOfNotNull(p.street.takeIf { s -> s.isNotBlank() }?.let { s -> "por $s" }, "${redondo(g.metros)} m hasta ${l.to.name}").joinToString(", ")
             else "Camina hasta ${l.to.name}" to "Faltan ${redondo(g.metros)} m"
         }
         is Guia.EnParada -> it.legs[g.tramo].let { l ->
-            "Espera el ${codigoVisible(l.code, l.headsign)}" to "En ${l.from.name} · bájate en ${l.to.name} (${l.paradas().lastIndex} paradas)"
+            "Espera el ${codigoVisible(l.code, l.headsign)}" to "En ${l.from.name}, bájate en ${l.to.name} (${l.paradas().lastIndex} paradas)"
         }
         is Guia.EnBus -> it.legs[g.tramo].let { l ->
             val ps = l.paradas()
             when {
                 g.enParada && g.faltan == 0 -> "Bájate aquí" to l.to.name
                 g.bajarYa -> "Bájate en la próxima" to l.to.name
-                g.enParada -> "En ${ps[g.ultima].name}" to "Siguiente: ${ps[g.ultima + 1].name} · faltan ${g.faltan} paradas"
-                else -> "Próxima: ${ps[g.ultima + 1].name}" to "${if (g.faltan == 2) "Prepárate: " else ""}faltan ${g.faltan} paradas · bájate en ${l.to.name}"
+                g.enParada -> "En ${ps[g.ultima].name}" to "Siguiente: ${ps[g.ultima + 1].name}, faltan ${g.faltan} paradas"
+                else -> "Próxima: ${ps[g.ultima + 1].name}" to "${if (g.faltan == 2) "Prepárate: " else ""}faltan ${g.faltan} paradas, bájate en ${l.to.name}"
             }
         }
     }

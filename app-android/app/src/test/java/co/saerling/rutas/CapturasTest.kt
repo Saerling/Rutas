@@ -197,7 +197,7 @@ class CapturasTest {
         val g = co.saerling.rutas.data.GuiaViaje; val v = plan().itineraries.first()
         @Suppress("UNCHECKED_CAST") fun poner(campo: String, valor: Any?) = g.javaClass.getDeclaredField("$campo\$delegate").run { isAccessible = true; (get(g) as androidx.compose.runtime.MutableState<Any?>).value = valor }
         poner("viaje", v); poner("guia", guia(v))
-        try { capturar(nombre, oscuro = false, nord = nord) { RutasApp(almacen, capaInicial = Capa.Viaje(v)) } } finally { poner("viaje", null); poner("guia", co.saerling.rutas.data.Guia.Esperando) }
+        try { capturar(nombre, oscuro = nord, nord = nord) { RutasApp(almacen, capaInicial = Capa.Viaje(v)) } } finally { poner("viaje", null); poner("guia", co.saerling.rutas.data.Guia.Esperando) }
     }
     @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun guiaEsperando() = guiado("48-guia-esperando", false) { co.saerling.rutas.data.Guia.Esperando }
     @Config(qualifiers = "w411dp-h1900dp-xhdpi") @Test fun guiaEnBus() = guiado("49-guia-bus", false) { v -> co.saerling.rutas.data.Guia.EnBus(v.legs.indexOfFirst { l -> l.mode == "transit" }, 2, 6, false, 3, false) }

@@ -8,7 +8,7 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -45,42 +45,22 @@ fun BibliotecaFxPantalla(items: List<FxItem>, onBack: () -> Unit, modifier: Modi
     val filtrados = remember(q, items) { if (q.isBlank()) items else items.filter { it.nombre.contains(q, true) || it.uso.contains(q, true) || it.origen.contains(q, true) } }
     val acento = MaterialTheme.colorScheme.primary
     DisposableEffect(abierto) { Fx.enPrevia = abierto; onDispose { Fx.enPrevia = null } }
-    Column(modifier.fillMaxSize().background(co.saerling.rutas.ui.LectorColors.Bg).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            co.saerling.rutas.ui.rutas.Esfera(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Atrás", onBack)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Biblioteca de animaciones", style = co.saerling.rutas.ui.LectorType.Serif, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
-                Text("${Fx.count(items.map { it.id })} de ${items.size} activas", style = MaterialTheme.typography.labelMedium, color = co.saerling.rutas.ui.LectorColors.Muted)
-            }
-        }
-        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Buscar (p. ej. desenfoque, números, lápiz)") }, singleLine = true, shape = CircleShape,
-            colors = with(co.saerling.rutas.ui.LectorColors) { OutlinedTextFieldDefaults.colors(focusedTextColor = Text, unfocusedTextColor = Text, cursorColor = Text, focusedPlaceholderColor = Pista, unfocusedPlaceholderColor = Pista, focusedContainerColor = Card, unfocusedContainerColor = Card, focusedBorderColor = Muted, unfocusedBorderColor = PistaMedidor) })
-        Text("Casi todas las de Rutas vienen encendidas; apágalas o prende otras a tu gusto. Toca un componente para verlo funcionando con las piezas de la app; el interruptor lo aplica en la app al momento.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = co.saerling.rutas.ui.LectorColors.Muted)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp)) {
+    Box(modifier) {
+        co.saerling.rutas.ui.rutas.PaginaPestana("Animaciones y funciones", "${Fx.count(items.map { it.id })} de ${items.size} activas", atras = onBack) {
+            item("buscar") { Box(Modifier.padding(horizontal = 16.dp)) { co.saerling.rutas.ui.CampoBusqueda(q, { q = it }, "Buscar, por ejemplo: desenfoque") } }
+            item("nota") { Text("Prende solo las que quieras. Toca una para verla funcionando con las piezas de la app; el interruptor la aplica al momento.", Modifier.padding(horizontal = 19.dp).padding(top = 12.dp), style = co.saerling.rutas.ui.LectorType.Label, color = co.saerling.rutas.ui.LectorColors.Muted) }
             OrigenesFx.forEach { origen ->
                 val grupo = filtrados.filter { it.origen == origen }
                 if (grupo.isNotEmpty()) {
                     item(key = "h_$origen") {
-                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(origen, style = MaterialTheme.typography.titleMedium, color = co.saerling.rutas.ui.LectorColors.Acento, fontWeight = FontWeight.SemiBold)
-                                Text(UrlOrigenFx[origen] ?: "", style = MaterialTheme.typography.labelSmall, color = co.saerling.rutas.ui.LectorColors.Muted)
-                            }
-                            val ids = grupo.map { it.id }; val todos = ids.all { Fx.on(it) }
-                            TextButton({ Fx.setAll(ids, !todos) }) { Text(if (todos) "Apagar todo" else "Activar todo", color = co.saerling.rutas.ui.LectorColors.Acento) }
-                        }
+                        val ids = grupo.map { it.id }; val todos = ids.all { Fx.on(it) }
+                        co.saerling.rutas.ui.rutas.Seccion(origen, accion = (if (todos) "Apagar todo" else "Activar todo") to { Fx.setAll(ids, !todos) })
+                        Text((UrlOrigenFx[origen] ?: "").removePrefix("https://"), Modifier.padding(horizontal = 21.dp).offset(y = (-8).dp), style = co.saerling.rutas.ui.LectorType.Label, color = co.saerling.rutas.ui.LectorColors.Muted)
                     }
-                    items(grupo, key = { it.id }) { it ->
+                    itemsIndexed(grupo, key = { _, it -> it.id }) { i, it ->
                         val on = Fx.on(it.id); val exp = abierto == it.id
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 3.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.onBackground.copy(.05f)).animateContentSize()) {
-                            Row(Modifier.fillMaxWidth().clickable { abierto = if (exp) null else it.id }.padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(it.nombre, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
-                                    Text(it.uso, style = MaterialTheme.typography.bodySmall, color = co.saerling.rutas.ui.LectorColors.Muted)
-                                }
-                                Switch(on, { v -> Fx.set(it.id, v) })
-                            }
+                        co.saerling.rutas.ui.rutas.TramoLista(i, grupo.size, Modifier.animateContentSize(), sangria = 12.dp) {
+                            co.saerling.rutas.ui.rutas.Fila(it.nombre, it.uso, largo = true, flecha = false, derecha = { co.saerling.rutas.ui.Interruptor(on, { v -> Fx.set(it.id, v) }) }, onClick = { abierto = if (exp) null else it.id })
                             if (exp) Column(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp).fillMaxWidth()) {
                                 Text(if (it.vista != null) "Vista previa: así se ve en la app" else "Vista previa", style = MaterialTheme.typography.labelSmall, color = co.saerling.rutas.ui.LectorColors.Muted, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
                                 Box(Modifier.fillMaxWidth().heightIn(min = 120.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.background).border(1.dp, MaterialTheme.colorScheme.onBackground.copy(.08f), RoundedCornerShape(16.dp)).padding(14.dp), contentAlignment = Alignment.Center) {

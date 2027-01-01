@@ -197,28 +197,27 @@ fun PersonalizacionScreen(almacen: Almacen, onBack: () -> Unit, onBibliotecaFx: 
     val arriba = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val abajo = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val vistas = SeccionP.entries.filter { it.coincide(q) }
-    Box(
-        Modifier.fillMaxSize().background(LectorColors.Bg).verticalScroll(rememberScrollState()),
-        contentAlignment = Alignment.TopCenter,
-    ) {
+    Box(Modifier.fillMaxSize().background(LectorColors.Bg)) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = AnchoMaxPagina).fillMaxWidth().padding(horizontal = MargenPagina)
-                .padding(top = arriba + 18.dp, bottom = abajo + 32.dp),
+                .padding(top = arriba + 58.dp, bottom = abajo + 32.dp),
         ) {
-            BotonAtras(onBack)
+            LText("Personalización", EstiloTituloPagina, Modifier.padding(horizontal = 2.dp))
             Spacer(Modifier.height(14.dp))
-            LText("Personalización", EstiloTituloPagina)
-            Spacer(Modifier.height(16.dp))
             CampoBusqueda(q, { q = it }, "Buscar")
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
             if (vistas.isEmpty()) {
                 LText("Nada coincide con «$q».", LectorType.Body.copy(fontSize = 15.sp), Modifier.padding(horizontal = 4.dp, vertical = 12.dp), color = LectorColors.Muted)
             }
             vistas.forEachIndexed { i, s ->
-                if (i > 0) LineaSeccion()
+                if (i > 0) Spacer(Modifier.height(12.dp))
                 Box(Modifier.entrada(i)) { ContenidoSeccion(s, almacen, onBibliotecaFx) }
             }
         }
+    }
+    co.saerling.rutas.ui.rutas.VeloEstado(true, extra = 62.dp)
+    BotonAtras(onBack, Modifier.padding(start = MargenPagina - 3.dp, top = arriba + 4.dp))
     }
 }
 
@@ -280,12 +279,6 @@ private fun nombreCortoTema(m: ModoTema) = when (m) {
     ModoTema.OSCURO -> "Oscuro"
     ModoTema.CLARO -> "Claro"
     ModoTema.NORD -> "Nord"
-}
-
-/** Línea fina entre secciones (SectionRule de Mochy). */
-@Composable
-private fun LineaSeccion() {
-    Box(Modifier.padding(top = 18.dp, bottom = 20.dp).fillMaxWidth().height(1.dp).background(LectorColors.Text.copy(alpha = 0.1f)))
 }
 
 /** Deja que un hijo llegue hasta los bordes de la pantalla saliéndose del margen del padre (bleedHorizontally de Mochy). */

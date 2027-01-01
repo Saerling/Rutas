@@ -34,7 +34,7 @@ fun DialogoActualizacion() {
             else "No se pudo descargar Rutas ${v.nombre}. Revisa tu conexión e inténtalo otra vez."
         Paso.LISTO -> "Rutas ${v.nombre} (compilación ${v.codigo}) está lista para descargar. Tienes la ${NuevaVersion.nombreActual(ctx)}."
     }
-    val detalle = if (v.tamano > 0) "${"%.1f".format(v.tamano / 1048576f)} MB · se instala encima, sin perder nada" else null
+    val detalle = if (v.tamano > 0) "${"%.1f".format(v.tamano / 1048576f)} MB, se instala encima, sin perder nada" else null
     val estado = when (paso) {
         Paso.DESCARGANDO -> EstadoDescarga.Descargando(NuevaVersion.porcentaje / 100f)
         Paso.INSTALANDO -> EstadoDescarga.Instalando

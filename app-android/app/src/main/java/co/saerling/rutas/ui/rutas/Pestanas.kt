@@ -831,7 +831,7 @@ private fun franjas(): List<Franja> {
         val manana = !a.isAfter(ahora.plusMinutes(15))
         if (manana) a = a.plusDays(1)
         val parte = if (manana) when (id) { "manana" -> "Mañana temprano"; else -> "Mañana en la $nombre" } else when (id) { "manana" -> "Esta mañana"; else -> "Esta $nombre" }
-        Franja(id, "$parte · $h:00", a)
+        Franja(id, "$parte, $h:00", a)
     }
 }
 
@@ -1145,23 +1145,23 @@ fun AjustesScreen(abrir: (Capa) -> Unit) {
                         title = { Text("Saber en qué bus vas") },
                         descriptionText = when {
                             !on -> "Desactivado"
-                            !conPermiso -> "Activado con la app abierta · para avisarte con la app cerrada, apágalo y enciéndelo y acepta el permiso"
-                            else -> "Activado · te avisa al subirte y te dice (o te pregunta) en cuál vas"
+                            !conPermiso -> "Solo con la app abierta. Para avisarte con ella cerrada, apágalo, enciéndelo y acepta el permiso"
+                            else -> "Te avisa al subirte y te dice (o te pregunta) en cuál vas"
                         },
                         trailingContent = { Interruptor(on, cambiar) },
                         onClick = { cambiar(!on) },
                     )
                 },
-                itemAjuste(Icons.Rounded.Traffic, "Estado de las vías", "Tráfico de Bogotá medido con los buses en vivo") { abrir(Capa.Vias) },
+                itemAjuste(Icons.Rounded.Traffic, "Estado de las vías", "Medido con los buses en vivo") { abrir(Capa.Vias) },
                 itemAjuste(Icons.Rounded.Campaign, "Novedades del sistema", "Desvíos, cierres y cambios de TransMilenio") { abrir(Capa.Novedades) },
-                itemAjuste(Icons.Rounded.Insights, "Modelo de tiempos", "Cómo va el modelo que corrige los minutos y si ya se está usando") { abrir(Capa.Modelo) },
+                itemAjuste(Icons.Rounded.Insights, "Modelo de tiempos", "Cómo va y si ya se está usando") { abrir(Capa.Modelo) },
             ))
         }
         if (verApariencia) item("p") { Seccion("Apariencia") }
         if (verApariencia) item("apariencia") {
             GrupoAjustes(listOf(
                 itemAjuste(Icons.Rounded.Palette, "Personalización", "Tema, acento, cristal, esquinas, animaciones y más") { abrir(Capa.Personalizacion) },
-                itemAjuste(Icons.Rounded.AutoAwesome, "Biblioteca de animaciones y funciones", "${co.saerling.rutas.fx.Fx.count(IdsCatalogoFx)} de ${IdsCatalogoFx.size} activas · Magic UI, NumberFlow, coss ui, Motion Primitives") { abrir(Capa.BibliotecaFx) },
+                itemAjuste(Icons.Rounded.AutoAwesome, "Animaciones y funciones", "${co.saerling.rutas.fx.Fx.count(IdsCatalogoFx)} de ${IdsCatalogoFx.size} activas") { abrir(Capa.BibliotecaFx) },
             ))
         }
         if (verOffline) item("m") { Seccion("Mapa sin conexión") }

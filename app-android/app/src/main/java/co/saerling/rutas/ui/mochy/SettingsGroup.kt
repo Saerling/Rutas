@@ -339,7 +339,7 @@ private fun SettingsItemRow(
                     text = item.descriptionText,
                     style = co.saerling.rutas.ui.LectorType.Label,
                     color = descColor,
-                    maxLines = 1,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             } else if (item.descriptionText == null) {
